@@ -1,0 +1,26 @@
+{
+ "pce_examples": {
+  "expected_pct": {
+   "f/white": 2.1,
+   "f/black": 3.0,
+   "m/white": 5.3,
+   "m/black": 6.1
+  },
+  "computed_pct": {
+   "f/white": 2.1,
+   "f/black": 3.0,
+   "m/white": 5.4,
+   "m/black": 6.1
+  }
+ },
+ "phenoage_nhanes": {
+  "n": 7821,
+  "r_with_age": 0.916,
+  "mean_diff_years": -0.85,
+  "sd_diff_years": 8.26,
+  "p10_p90_diff": [
+   -9.1,
+   8.7
+  ]
+ }
+}

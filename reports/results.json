@@ -1,0 +1,636 @@
+{
+ "config": {
+  "seed": 42,
+  "repeats": 5,
+  "folds": 5,
+  "bootstrap": 1000,
+  "target_sensitivity": 0.9,
+  "runtime_s": 26.2,
+  "sklearn": "1.9.1",
+  "python": "3.14.7"
+ },
+ "organs": [
+  {
+   "organ": "liver",
+   "name": "Liver",
+   "dataset": "Indian Liver Patient Dataset (ILPD), UCI #225",
+   "population": "583 patients from north-east Andhra Pradesh, India; 71% had liver disease",
+   "outcome": "Liver disease (as recorded by the source hospital)",
+   "n": 583,
+   "prevalence": 0.7135506003430532,
+   "auroc": 0.7496545370796868,
+   "auroc_ci": [
+    0.7103585947815562,
+    0.7880985792322444
+   ],
+   "auroc_per_repeat": [
+    0.7533826577614002,
+    0.748272685398434,
+    0.7483590511285122,
+    0.7452498848456932,
+    0.7530084062643942
+   ],
+   "baseline": {
+    "name": "Count of abnormal liver tests",
+    "why": "Number of ALT, AST, ALP, total bilirubin above normal (the way a report flags them)",
+    "auroc": 0.7007067595578075,
+    "auroc_ci": [
+     0.6592222574103467,
+     0.7426630083686391
+    ]
+   },
+   "delta": {
+    "value": 0.04894777752187929,
+    "ci": [
+     0.02333458462409115,
+     0.074168983909208
+    ],
+    "p_le_0": 0.0
+   },
+   "brier": 0.17371859097898038,
+   "calibration_slope": 1.0327464952074699,
+   "calibration_in_large": -0.0011739329630766626,
+   "operating_point": {
+    "target_sensitivity": 0.9,
+    "sensitivity": 0.898076923076923,
+    "specificity": 0.2622754491017964,
+    "ppv": 0.7520446696945446,
+    "flagged_per_100": 85.21440823327616,
+    "missed_per_100": 7.272727272727272
+   },
+   "C_median": 0.1,
+   "notes": [
+    "71% of this cohort had liver disease (a hospital sample), so probabilities run high for a general population."
+   ],
+   "external": {
+    "dataset": "HCV data, Hannover, Germany (UCI #571)",
+    "n": 608,
+    "prevalence": 0.12335526315789473,
+    "auroc": 0.7180988117573484,
+    "auroc_ci": [
+     0.6357684413406778,
+     0.7943640782820356
+    ],
+    "baseline_auroc": 0.8612883051907442,
+    "baseline_ci": [
+     0.8109369209845388,
+     0.9105053210517087
+    ],
+    "flag_sensitivity": 0.5066666666666667,
+    "flag_specificity": 0.9061913696060038
+   },
+   "threshold_full": 0.5100424273959215
+  },
+  {
+   "organ": "kidney",
+   "name": "Kidneys",
+   "dataset": "Chronic Kidney Disease, UCI #336",
+   "population": "400 patients from one hospital in Tamil Nadu, India; 62% with CKD",
+   "outcome": "Chronic kidney disease (clinician label)",
+   "n": 400,
+   "prevalence": 0.625,
+   "auroc": 0.9934133333333334,
+   "auroc_ci": [
+    0.9882467048584941,
+    0.9976379479494865
+   ],
+   "auroc_per_repeat": [
+    0.9924266666666667,
+    0.9944266666666667,
+    0.9933333333333333,
+    0.9946933333333333,
+    0.9921866666666667
+   ],
+   "baseline": {
+    "name": "Serum creatinine alone",
+    "why": "The standard single kidney-function marker",
+    "auroc": 0.9215066666666667,
+    "auroc_ci": [
+     0.8971496591978813,
+     0.9464685417667443
+    ]
+   },
+   "delta": {
+    "value": 0.07190666666666667,
+    "ci": [
+     0.04914849096904514,
+     0.09560762766186195
+    ],
+    "p_le_0": 0.0
+   },
+   "brier": 0.029763373353939342,
+   "calibration_slope": 1.156670318631392,
+   "calibration_in_large": -0.001226375029346749,
+   "operating_point": {
+    "target_sensitivity": 0.9,
+    "sensitivity": 0.9144,
+    "specificity": 0.9813333333333333,
+    "ppv": 0.9879082553220904,
+    "flagged_per_100": 57.85,
+    "missed_per_100": 5.35
+   },
+   "C_median": 3.1622776601683795,
+   "notes": [
+    "Near-perfect separation in this dataset. Treat as an upper bound: real-world data will be messier.",
+    "One hospital, many missing values, and clear-cut cases; the dataset is known to be easy to separate."
+   ],
+   "threshold_full": 0.8387611463110153
+  },
+  {
+   "organ": "pancreas",
+   "name": "Pancreas (diabetes)",
+   "dataset": "Pima Indians Diabetes, NIDDK via OpenML #37",
+   "population": "768 women of Pima Indian heritage, aged 21+, Arizona, USA; 35% developed diabetes",
+   "outcome": "Diabetes (WHO criteria) at examination or within 5 years",
+   "n": 768,
+   "prevalence": 0.3489583333333333,
+   "auroc": 0.8313567164179105,
+   "auroc_ci": [
+    0.8033616838662726,
+    0.8590620688862428
+   ],
+   "auroc_per_repeat": [
+    0.8321940298507463,
+    0.8330373134328358,
+    0.8290970149253731,
+    0.8302537313432836,
+    0.8322014925373135
+   ],
+   "baseline": {
+    "name": "2-hour glucose alone",
+    "why": "The glucose test a doctor would read first",
+    "auroc": 0.7915335820895523,
+    "auroc_ci": [
+     0.7584341749227305,
+     0.8240267812742379
+    ]
+   },
+   "delta": {
+    "value": 0.03982313432835827,
+    "ci": [
+     0.0192394509580312,
+     0.06038725913903718
+    ],
+    "p_le_0": 0.0
+   },
+   "brier": 0.15831645197921632,
+   "calibration_slope": 1.0073956658367262,
+   "calibration_in_large": 0.0006013178103548844,
+   "operating_point": {
+    "target_sensitivity": 0.9,
+    "sensitivity": 0.8985074626865671,
+    "specificity": 0.5648000000000001,
+    "ppv": 0.5253143002622236,
+    "flagged_per_100": 59.6875,
+    "missed_per_100": 3.5416666666666665
+   },
+   "C_median": 0.31622776601683794,
+   "notes": [
+    "Women of one heritage group only, and the glucose input is a 2-hour OGTT value, not a fasting glucose."
+   ],
+   "threshold_full": 0.21231903443956965
+  },
+  {
+   "organ": "thyroid",
+   "name": "Thyroid (hypothyroidism)",
+   "dataset": "Thyroid Disease 'allhypo', UCI #102 (Garvan Institute)",
+   "population": "3,772 thyroid referrals, Sydney, Australia, 1980s; 7.7% hypothyroid",
+   "outcome": "Hypothyroidism (primary, compensated or secondary)",
+   "n": 3772,
+   "prevalence": 0.07714740190880169,
+   "auroc": 0.9915430945209686,
+   "auroc_ci": [
+    0.9835988499115852,
+    0.9969492637002263
+   ],
+   "auroc_per_repeat": [
+    0.9915634307398731,
+    0.9919741038983347,
+    0.9917342154908679,
+    0.9910135630733753,
+    0.9914301594023915
+   ],
+   "baseline": {
+    "name": "TSH alone",
+    "why": "The standard thyroid screening test",
+    "auroc": 0.987352550073003,
+    "auroc_ci": [
+     0.9789413602595692,
+     0.9926563286264548
+    ]
+   },
+   "delta": {
+    "value": 0.004190544447965516,
+    "ci": [
+     0.00093009224203911,
+     0.006956561667935745
+    ],
+    "p_le_0": 0.009
+   },
+   "brier": 0.014879328602657787,
+   "calibration_slope": 1.1013064545943172,
+   "calibration_in_large": 4.787908216043191e-05,
+   "operating_point": {
+    "target_sensitivity": 0.9,
+    "sensitivity": 0.902405498281787,
+    "specificity": 0.9921861534041941,
+    "ppv": 0.9061515184689964,
+    "flagged_per_100": 7.682926829268292,
+    "missed_per_100": 0.752916224814422
+   },
+   "C_median": 3.1622776601683795,
+   "notes": [
+    "Near-perfect separation in this dataset. Treat as an upper bound: real-world data will be messier.",
+    "The label was assigned largely from TSH and T4, so a high score is expected and mainly shows the model reproduces lab-based diagnosis."
+   ],
+   "threshold_full": 0.37216574872140085
+  },
+  {
+   "organ": "fattyliver",
+   "name": "Fatty liver",
+   "dataset": "NHANES 2017\u20132023 (US CDC), FibroScan",
+   "population": "Adults 18+ in a US national health survey with a liver FibroScan",
+   "outcome": "Liver fat on FibroScan (CAP \u2265 274 dB/m)",
+   "n": 13292,
+   "prevalence": 0.41114956364730665,
+   "auroc": 0.8430568827659339,
+   "auroc_ci": [
+    0.8367328113509664,
+    0.8495404204356068
+   ],
+   "auroc_per_repeat": [
+    0.843224120040524,
+    0.8430209268103432,
+    0.8428693530534683,
+    0.8430536331704678,
+    0.843116380754867
+   ],
+   "baseline": {
+    "name": "Fatty Liver Index",
+    "why": "Published score from triglycerides, BMI, GGT and waist (Bedogni 2006)",
+    "auroc": 0.8155903083036165,
+    "auroc_ci": [
+     0.8085806546600749,
+     0.8229993955329764
+    ]
+   },
+   "delta": {
+    "value": 0.027466574462317483,
+    "ci": [
+     0.024010887794869203,
+     0.030916881963505984
+    ],
+    "p_le_0": 0.0
+   },
+   "brier": 0.15861912331956055,
+   "calibration_slope": 1.004384908319738,
+   "calibration_in_large": -1.427948027293846e-05,
+   "operating_point": {
+    "target_sensitivity": 0.9,
+    "sensitivity": 0.901555352241537,
+    "specificity": 0.5777437076785487,
+    "ppv": 0.5985183479194552,
+    "flagged_per_100": 61.93198916641588,
+    "missed_per_100": 4.047547396930485
+   },
+   "C_median": 0.1,
+   "notes": [
+    "Outcome is liver fat measured by FibroScan, not biopsy; CAP \u2265 274 dB/m detects about 9 in 10 cases of any fatty liver (Eddowes 2019).",
+    "US survey participants; no survey weights; fat thresholds may differ for South Asian adults."
+   ],
+   "threshold_full": 0.25449870601380303
+  },
+  {
+   "organ": "fibrosis",
+   "name": "Liver scarring",
+   "dataset": "NHANES 2017\u20132023 (US CDC), FibroScan",
+   "population": "Adults 18+ with a reliable liver-stiffness reading",
+   "outcome": "Liver stiffness \u2265 8.0 kPa on FibroScan (likely significant scarring)",
+   "n": 13294,
+   "prevalence": 0.10959831502933655,
+   "auroc": 0.8012230069285324,
+   "auroc_ci": [
+    0.7897237265433037,
+    0.8141931204586332
+   ],
+   "auroc_per_repeat": [
+    0.8002519234472322,
+    0.8014236388361262,
+    0.8018469418941537,
+    0.8014962042463202,
+    0.8010963262188308
+   ],
+   "baseline": {
+    "name": "FIB-4",
+    "why": "The standard first-line liver-scarring score (Sterling 2006)",
+    "auroc": 0.6092527189125637,
+    "auroc_ci": [
+     0.594902451594518,
+     0.6246615483599287
+    ]
+   },
+   "delta": {
+    "value": 0.19197028801596872,
+    "ci": [
+     0.17482285697183672,
+     0.20908263688759646
+    ],
+    "p_le_0": 0.0
+   },
+   "brier": 0.07919988211351212,
+   "calibration_slope": 1.0010399740366116,
+   "calibration_in_large": 4.0173360829093285e-05,
+   "operating_point": {
+    "target_sensitivity": 0.9,
+    "sensitivity": 0.8989704873026767,
+    "specificity": 0.4337247613415561,
+    "ppv": 0.16346349307237715,
+    "flagged_per_100": 60.27380773281179,
+    "missed_per_100": 1.107266435986159
+   },
+   "C_median": 0.1,
+   "notes": [
+    "Stiffness \u2265 8 kPa is a FibroScan cut-off for likely significant fibrosis, not a biopsy diagnosis.",
+    "Part of the gain over FIB-4 comes from BMI and HbA1c: obesity and diabetes raise both true scarring risk and the stiffness reading itself.",
+    "Few people in a general survey have advanced scarring, so the flag line catches most cases at the cost of many referrals."
+   ],
+   "threshold_full": 0.046468640169153176
+  },
+  {
+   "organ": "bones",
+   "name": "Bones",
+   "dataset": "NHANES 2005\u201310, 2013\u201314, 2017\u201318 (US CDC), DXA hip scan",
+   "population": "Adults 50+ in a US national health survey with a hip DXA scan",
+   "outcome": "Osteoporosis at the hip (femoral-neck T-score \u2264 \u22122.5)",
+   "n": 10981,
+   "prevalence": 0.05891995264547856,
+   "auroc": 0.8635816585398539,
+   "auroc_ci": [
+    0.8491366651496638,
+    0.8778801249538333
+   ],
+   "auroc_per_repeat": [
+    0.8634962425019794,
+    0.8633602139843,
+    0.8642169169521595,
+    0.8639818022410082,
+    0.8628531170198224
+   ],
+   "baseline": {
+    "name": "OST score",
+    "why": "Published osteoporosis self-assessment tool: 0.2 \u00d7 (weight \u2212 age) (Koh 2001)",
+    "auroc": 0.8460411438779389,
+    "auroc_ci": [
+     0.8311993427319269,
+     0.8620044071641074
+    ]
+   },
+   "delta": {
+    "value": 0.017540514661914974,
+    "ci": [
+     0.01044244576018102,
+     0.02423108409074845
+    ],
+    "p_le_0": 0.0
+   },
+   "brier": 0.04510540680959281,
+   "calibration_slope": 1.0058999988488322,
+   "calibration_in_large": 2.7017876590672285e-05,
+   "operating_point": {
+    "target_sensitivity": 0.9,
+    "sensitivity": 0.9013910355486863,
+    "specificity": 0.6081865686084769,
+    "ppv": 0.12591594906522185,
+    "flagged_per_100": 42.18377196976596,
+    "missed_per_100": 0.5810035515891084
+   },
+   "C_median": 0.31622776601683794,
+   "notes": [
+    "T-scores use the NHANES III young white-women reference for everyone, as recommended by ISCD; spine scans are not included.",
+    "Weight and age carry most of the signal; blood tests add little. That is a finding, not a bug."
+   ],
+   "threshold_full": 0.03026389921473228
+  },
+  {
+   "organ": "lungs",
+   "name": "Lungs",
+   "dataset": "NHANES 2007\u20132012 (US CDC), spirometry",
+   "population": "Adults 40\u201379 in a US national health survey with good-quality spirometry",
+   "outcome": "Airflow obstruction (FEV1/FVC < 0.70, before bronchodilator)",
+   "n": 8002,
+   "prevalence": 0.18957760559860035,
+   "auroc": 0.7768159064907659,
+   "auroc_ci": [
+    0.7634092150871357,
+    0.7891244435737396
+   ],
+   "auroc_per_repeat": [
+    0.7770657808268053,
+    0.776227682258485,
+    0.7763885931176301,
+    0.7771927408161118,
+    0.7772047354347973
+   ],
+   "baseline": {
+    "name": "Smoking history",
+    "why": "Never, former or current smoker: the main known risk factor",
+    "auroc": 0.6551509009432548,
+    "auroc_ci": [
+     0.6411461614811549,
+     0.6702734833369456
+    ]
+   },
+   "delta": {
+    "value": 0.12166500554751114,
+    "ci": [
+     0.10706422285753094,
+     0.13492971699342107
+    ],
+    "p_le_0": 0.0
+   },
+   "brier": 0.1279440796146083,
+   "calibration_slope": 1.0019987250225837,
+   "calibration_in_large": 0.0001254099682664045,
+   "operating_point": {
+    "target_sensitivity": 0.9,
+    "sensitivity": 0.8991430454845089,
+    "specificity": 0.43632999228989977,
+    "ppv": 0.27174742505257954,
+    "flagged_per_100": 62.72681829542614,
+    "missed_per_100": 1.9120219945013748
+   },
+   "C_median": 0.1,
+   "notes": [
+    "Pre-bronchodilator spirometry overestimates COPD compared with post-bronchodilator testing; a positive result means \u2018get spirometry\u2019, not \u2018you have COPD\u2019.",
+    "Blood tests barely reflect the lungs; most of the signal is smoking, age and asthma history."
+   ],
+   "threshold_full": 0.09809064251408271
+  },
+  {
+   "organ": "hearing",
+   "name": "Hearing",
+   "dataset": "NHANES 2011\u201312 + 2015\u201316 (US CDC), audiometry",
+   "population": "Adults 20\u201369 in a US national health survey with a full hearing test",
+   "outcome": "Hearing loss: better-ear average of 0.5\u20134 kHz \u2265 25 dB",
+   "n": 8113,
+   "prevalence": 0.0872673486996179,
+   "auroc": 0.833955527071722,
+   "auroc_ci": [
+    0.8191901045542159,
+    0.8480001116223884
+   ],
+   "auroc_per_repeat": [
+    0.834343110663508,
+    0.833848712696033,
+    0.8333798738827407,
+    0.8341092634767316,
+    0.8340966746395968
+   ],
+   "baseline": {
+    "name": "Age alone",
+    "why": "Age is the strongest known cause of hearing loss",
+    "auroc": 0.8204107012745244,
+    "auroc_ci": [
+     0.8062201432248051,
+     0.8346521961310686
+    ]
+   },
+   "delta": {
+    "value": 0.013544825797197624,
+    "ci": [
+     0.007366757487006678,
+     0.019598953250278973
+    ],
+    "p_le_0": 0.0
+   },
+   "brier": 0.06810992241694507,
+   "calibration_slope": 0.9949697559288933,
+   "calibration_in_large": 3.109221303086718e-05,
+   "operating_point": {
+    "target_sensitivity": 0.9,
+    "sensitivity": 0.9008474576271187,
+    "specificity": 0.5897366644159352,
+    "ppv": 0.17352871577753207,
+    "flagged_per_100": 45.30753112288919,
+    "missed_per_100": 0.8652779489707877
+   },
+   "C_median": 0.31622776601683794,
+   "notes": [
+    "Outcome is a measured hearing test (pure-tone audiometry), not self-report.",
+    "Most of the signal is age, sex and noise exposure; blood tests add little. A flag means \u2018get a hearing test\u2019."
+   ],
+   "threshold_full": 0.0479139304514387
+  },
+  {
+   "organ": "gums",
+   "name": "Gums",
+   "dataset": "NHANES 2009\u20132014 (US CDC), full-mouth periodontal exam",
+   "population": "Adults 30+ in a US national health survey with a dentist\u2019s full-mouth gum exam",
+   "outcome": "Moderate or severe gum disease (CDC/AAP periodontitis definition)",
+   "n": 10660,
+   "prevalence": 0.4668855534709193,
+   "auroc": 0.738064889093384,
+   "auroc_ci": [
+    0.7288042789949253,
+    0.7478230539540407
+   ],
+   "auroc_per_repeat": [
+    0.7380254997376459,
+    0.7382613020068277,
+    0.7380996575095342,
+    0.7378992989430069,
+    0.7380386872699054
+   ],
+   "baseline": {
+    "name": "Smoking history",
+    "why": "Never, former or current smoker: the main modifiable risk factor",
+    "auroc": 0.6001169695220573,
+    "auroc_ci": [
+     0.5906067263149126,
+     0.609700908892727
+    ]
+   },
+   "delta": {
+    "value": 0.13794791957132668,
+    "ci": [
+     0.12787048604357565,
+     0.14750920434320525
+    ],
+    "p_le_0": 0.0
+   },
+   "brier": 0.20660792704216827,
+   "calibration_slope": 1.0021025200435778,
+   "calibration_in_large": -6.095045976006741e-05,
+   "operating_point": {
+    "target_sensitivity": 0.9,
+    "sensitivity": 0.9002612015270243,
+    "specificity": 0.353756818581735,
+    "ppv": 0.5495512608132922,
+    "flagged_per_100": 76.484052532833,
+    "missed_per_100": 4.656660412757974
+   },
+   "C_median": 0.1,
+   "notes": [
+    "Outcome is a dentist\u2019s full-mouth exam measuring gum pockets and attachment loss (CDC/AAP case definition).",
+    "Income and dental care strongly affect gum disease but are not on a lab report, so they are not used."
+   ],
+   "threshold_full": 0.28491366530400913
+  },
+  {
+   "organ": "gallbladder",
+   "name": "Gallbladder",
+   "dataset": "Gallstone dataset, UCI #1150 (Turkey)",
+   "population": "319 adults at a hospital in Ankara, Turkey (2022); half had gallstones on ultrasound",
+   "outcome": "Gallstones on ultrasound",
+   "n": 319,
+   "prevalence": 0.4952978056426332,
+   "auroc": 0.8458998348926802,
+   "auroc_ci": [
+    0.8007349125612196,
+    0.8840081976794589
+   ],
+   "auroc_per_repeat": [
+    0.8414969730324711,
+    0.8483764446890478,
+    0.8435018476295306,
+    0.8463715700919884,
+    0.8497523390203633
+   ],
+   "baseline": {
+    "name": "BMI alone",
+    "why": "Obesity is the classic gallstone risk factor",
+    "auroc": 0.569934743297429,
+    "auroc_ci": [
+     0.5043419816620733,
+     0.6323574905113242
+    ]
+   },
+   "delta": {
+    "value": 0.2759650915952512,
+    "ci": [
+     0.2026983370414767,
+     0.3478438794406482
+    ],
+    "p_le_0": 0.0
+   },
+   "brier": 0.15857356913313697,
+   "calibration_slope": 1.0474906082959046,
+   "calibration_in_large": -0.0014313758230721785,
+   "operating_point": {
+    "target_sensitivity": 0.9,
+    "sensitivity": 0.8987341772151899,
+    "specificity": 0.5279503105590063,
+    "ppv": 0.6514305660257602,
+    "flagged_per_100": 68.3385579937304,
+    "missed_per_100": 5.015673981191222
+   },
+   "C_median": 0.31622776601683794,
+   "notes": [
+    "Case-control sample (half with gallstones), so probabilities run high for a general population.",
+    "Small single-hospital dataset from Turkey; treat as a pointer to get an ultrasound, not a finding.",
+    "CRP (inflammation) carries the most weight, so the model partly picks up gallbladder inflammation that is already present."
+   ],
+   "threshold_full": 0.2668332322113728
+  }
+ ]
+}

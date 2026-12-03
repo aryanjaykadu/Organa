@@ -1,0 +1,81 @@
+# Organa
+
+**One lab report. Every body part. In 3D.** You type values from a routine blood report, and Organa maps each one onto a 3D body of **1,658 clickable parts**: bones, muscles, vessels, nerves, brain, organs, glands, eyes, teeth, testes and prostate. All of it runs in the browser, in three clearly separated layers:
+
+1. **Reference-range layer**: 45 routine tests (CBC, sugar, lipids, LFT, KFT, minerals, vitamins, thyroid, hormones, PSA, CK, NT-proBNP, enzymes). Each is checked against a published adult range or guideline cut-off and linked to the body parts it reflects. It is rule-based, not machine learning.
+2. **Published clinical equations**: eGFR (CKD-EPI 2021), FIB-4, 10-year heart attack/stroke risk (Pooled Cohort Equations) and **biological age** (PhenoAge). Both new equations are checked against published values in `tools/validate_scores.py`.
+3. **Twelve trained AI models**, each with an out-of-fold evaluation, uncertainty and per-input explanations. Six were trained on every NHANES survey cycle that ran the reference test (about 51,000 exams, 2005–2023): FibroScan for fatty liver and scarring, DXA for osteoporosis, spirometry for lung obstruction, audiometry for hearing loss, and a full-mouth dental exam for gum disease. Others come from India, Iran, Europe, the US, Australia and Turkey, and the Indian liver model was tested on a German cohort.
+
+You can **import a lab report** as a PDF or pasted text. Values and units are read on your device, and nothing is uploaded.
+
+Click any part, or search for it ("testicle", "retina", "femur"). Organa shows what your report says about that part, which blood tests would check it, and how it's normally examined. For parts no blood test can see, such as the lungs, brain, skin and gut, it says so.
+
+A prototype for Goa Buildathon ’27. It is research software, **not a medical device and not a diagnosis**.
+
+## Run it
+```
+python serve.py            # opens http://localhost:8080 (use --port to change it)
+```
+It needs no install and no internet. The models, meshes and three.js are all inside `web/`.
+
+## Rebuild from source (optional)
+```
+pip install numpy pandas scikit-learn scipy
+python tools/fetch_data.py   # downloads every NHANES cycle and UCI dataset used (no account needed)
+python evaluate.py           # trains + evaluates 11 organ models, writes web/data/organs/*.json and reports/
+python tools/validate_scores.py  # checks PCE and PhenoAge against published values / NHANES
+python tools/build_body.py   # BodyParts3D OBJ -> web/assets/body/parts.bin + parts.json (1,648 parts, 5.4 MB)
+```
+Both need the raw downloads in `data/raw/` (see Data below). The BodyParts3D zip is 137 MB, so git ignores it.
+
+## What's inside
+| Path | What it is |
+|---|---|
+| `src/organs.py` | Hospital-dataset loaders (liver, kidney, pancreas, thyroid), units, input ranges, baselines |
+| `src/nhanes.py` | NHANES loaders and specs: fatty liver, liver scarring, osteoporosis, lung obstruction, hearing loss, gum disease. Pools every survey cycle that ran the reference test |
+| `src/international.py` | Turkish gallstone dataset (gallbladder model) and the German HCV cohort used as an external test of the Indian liver model |
+| `tools/fetch_data.py` | Downloads all of the above from the CDC and UCI |
+| `web/report-import.js` | Reads a PDF (pdf.js) or pasted report text into the input fields |
+| `evaluate.py` | 5×5-fold CV, tuned L2 logistic regression, bootstrap CIs, a 90%-sensitivity flag line, and 200 bootstrap refits for uncertainty. Exports browser models |
+| `tools/build_body.py` | Every named BodyParts3D structure becomes one part, tagged by body system, simplified and quantised (uses helpers from `tools/build_meshes.py`) |
+| `web/labs.js` | 45 tests: reference ranges, units, linked body regions, sources; eGFR and FIB-4 |
+| `web/body.js` | three.js atlas: parts merged per system (~15 draw calls), per-part picking and colouring, layers, schematic thyroid/parathyroids/female pelvic organs |
+| `web/app.js` | Lab inputs with unit conversion, the three layers, part search, detail panel, demo profiles, evidence page |
+| `web/data/organs/heart.json` | Heart model reused from our earlier project CardioAI (validated in 5 hospitals) |
+
+## Results (out-of-fold, `reports/summary.md`)
+| Organ | AUROC (95% CI) | One-marker baseline | Caveat |
+|---|---|---|---|
+| Liver (ILPD, n=583) | 0.750 (0.71–0.79) | 0.701 (count of abnormal LFTs) | Modest; hospital sample, 71% diseased |
+| Kidney (CKD, n=400) | 0.993 | 0.922 (creatinine) | Dataset is known to be too easy |
+| Pancreas/diabetes (Pima, n=768) | 0.831 (0.80–0.86) | 0.792 (2-h glucose) | Women of one heritage; needs 2-h OGTT glucose |
+| Thyroid (allhypo, n=3,772) | 0.992 | 0.987 (TSH) | Label largely defined by TSH and T4 |
+| Heart (5 hospitals, n=1,223) | 0.745 external | 0.695 (ESC 2019) | Failed to transfer to Tehran |
+| **Fatty liver** (NHANES FibroScan, n=13,292) | 0.843 (0.84–0.85) | 0.816 (Fatty Liver Index) | Liver fat by FibroScan, not biopsy |
+| **Liver scarring** (NHANES FibroScan, n=13,294) | 0.801 (0.79–0.81) | 0.609 (FIB-4) | Stiffness ≥ 8 kPa; BMI affects the reading |
+| **Osteoporosis** (NHANES DXA, n=10,981, 50+) | 0.864 (0.85–0.88) | 0.846 (OST) | Weight and age carry most of the signal |
+| **Lung obstruction** (NHANES spirometry, n=8,002) | 0.777 (0.76–0.79) | 0.655 (smoking history) | Pre-bronchodilator; means “get spirometry” |
+| **Hearing loss** (NHANES audiometry, n=8,113) | 0.834 (0.82–0.85) | 0.820 (age alone) | Mostly age, sex and noise |
+| **Gum disease** (NHANES periodontal exam, n=10,660) | 0.738 (0.73–0.75) | 0.600 (smoking history) | Income and dental care not on a lab report |
+| **Gallbladder** (Turkey, ultrasound, n=319) | 0.846 (0.80–0.88) | 0.570 (BMI) | Small case-control set; CRP may reflect inflammation already present |
+
+**External test, another country:** the liver model (trained on ILPD, India) scored AUROC 0.718 on the German HCV cohort (n=608), *below* the 0.861 of simply counting abnormal liver tests. It does not transfer well, and the app says so.
+
+Reference ranges are typical adult values: a lab's own printed range takes precedence, and "outside range" means worth discussing, not disease. Each model was trained on different people, so the scores are separate estimates, not one joint prediction. The app's **About & limits** page lists who could be harmed and how.
+
+## Data
+Put these in `data/raw/` to rebuild:
+- `ilpd/`: Indian Liver Patient Dataset, UCI #225
+- `ckd/`: Chronic Kidney Disease, UCI #336
+- `thyroid/`: Thyroid Disease, UCI #102 (allhypo)
+- `pima/`: Pima Indians Diabetes, OpenML #37
+- `nhanes/`, `gallstone/`, `hcv/`: fetched by `python tools/fetch_data.py`
+- `bodyparts3d/`: BodyParts3D 4.0 OBJ (`bp3d_obj_99.zip`)
+
+## Attribution
+- 3D anatomy: BodyParts3D, © The Database Center for Life Science, CC BY-SA 2.1 Japan. The meshes here are simplified derivatives, released under the same licence. The 3D body is one adult male. The thyroid, parathyroids, uterus and ovaries are not in the archive, so they are drawn schematically and labelled as such.
+- ILPD (India), CKD (India), Thyroid (Australia), Gallstone (Turkey) and HCV data (Germany): UCI Machine Learning Repository (CC BY 4.0).
+- Pima Indians Diabetes: NIDDK, via OpenML.
+- NHANES (2005–2023): US CDC / National Center for Health Statistics, public domain. Analyses are unweighted.
+- pdf.js: Mozilla, Apache-2.0 (`web/lib/pdfjs/`).
+- three.js: MIT licence.

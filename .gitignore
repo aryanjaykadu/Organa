@@ -1,0 +1,5 @@
+data/raw/bodyparts3d/*.zip
+__pycache__/
+*.pyc
+.venv/
+data/raw/nhanes/*.xpt

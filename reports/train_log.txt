@@ -1,0 +1,13 @@
+  external HCV data, Hannover, Germany (UCI #571): n=608 AUROC 0.718 baseline 0.861
+liver     n= 583 prev=0.71  AUROC 0.750 (0.710-0.788)  baseline 0.701  delta +0.049 (+0.023,+0.074)  sens 0.90 spec 0.26  slope 1.03
+kidney    n= 400 prev=0.62  AUROC 0.993 (0.988-0.998)  baseline 0.922  delta +0.072 (+0.049,+0.096)  sens 0.91 spec 0.98  slope 1.16
+pancreas  n= 768 prev=0.35  AUROC 0.831 (0.803-0.859)  baseline 0.792  delta +0.040 (+0.019,+0.060)  sens 0.90 spec 0.56  slope 1.01
+thyroid   n=3772 prev=0.08  AUROC 0.992 (0.984-0.997)  baseline 0.987  delta +0.004 (+0.001,+0.007)  sens 0.90 spec 0.99  slope 1.10
+fattyliver n=13292 prev=0.41  AUROC 0.843 (0.837-0.850)  baseline 0.816  delta +0.027 (+0.024,+0.031)  sens 0.90 spec 0.58  slope 1.00
+fibrosis  n=13294 prev=0.11  AUROC 0.801 (0.790-0.814)  baseline 0.609  delta +0.192 (+0.175,+0.209)  sens 0.90 spec 0.43  slope 1.00
+bones     n=10981 prev=0.06  AUROC 0.864 (0.849-0.878)  baseline 0.846  delta +0.018 (+0.010,+0.024)  sens 0.90 spec 0.61  slope 1.01
+lungs     n=8002 prev=0.19  AUROC 0.777 (0.763-0.789)  baseline 0.655  delta +0.122 (+0.107,+0.135)  sens 0.90 spec 0.44  slope 1.00
+hearing   n=8113 prev=0.09  AUROC 0.834 (0.819-0.848)  baseline 0.820  delta +0.014 (+0.007,+0.020)  sens 0.90 spec 0.59  slope 0.99
+gums      n=10660 prev=0.47  AUROC 0.738 (0.729-0.748)  baseline 0.600  delta +0.138 (+0.128,+0.148)  sens 0.90 spec 0.35  slope 1.00
+gallbladder n= 319 prev=0.50  AUROC 0.846 (0.801-0.884)  baseline 0.570  delta +0.276 (+0.203,+0.348)  sens 0.90 spec 0.53  slope 1.05
+done in 245s

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Organa</title>
+<meta name="description" content="One lab report. Every body part. In 3D. A research prototype that maps routine lab values onto validated organ risk models, reference ranges and a 1,600-part 3D body.">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<script type="importmap">{"imports":{"three":"./lib/three.module.js"}}</script>
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+
+<header class="nav glass">
+  <a class="brand" href="#body"><img src="assets/logo.svg" width="30" height="30" alt=""><span>Organa<small>One report. Every body part.</small></span></a>
+  <nav class="seg" role="tablist" aria-label="Views">
+    <button class="seg__btn" data-tab="body" aria-selected="true">Body</button>
+    <button class="seg__btn" data-tab="evidence" aria-selected="false">Evidence</button>
+    <button class="seg__btn" data-tab="about" aria-selected="false">About &amp; limits</button>
+  </nav>
+  <span class="nav__note">Research prototype · not a diagnosis</span>
+</header>
+
+<!-- ========================= BODY VIEW ========================= -->
+<main id="view-body" class="view view--app">
+  <aside class="col col--left" aria-label="Lab report">
+    <section class="panel">
+      <h2 class="step"><b>1</b> Your report</h2>
+      <p class="muted">Type values from a routine blood report. Leave blank what you don’t have; organs that need it show as “not assessed”.</p>
+      <div class="row"><button class="chip chip--accent" id="import-open" type="button">Import report (PDF or text)</button><button class="chip" id="clear" type="button">Clear all</button></div>
+      <p class="muted">Or try a demo (made-up values):</p>
+      <div class="demos" id="demos"></div>
+    </section>
+    <div id="groups"></div>
+  </aside>
+
+  <section class="stage" aria-label="3D body">
+    <div id="scene" class="scene"></div>
+    <div id="labels" class="labels" aria-hidden="true"></div>
+    <div class="stage__top">
+      <p class="pill glass" id="summary">Enter values to begin</p>
+      <label class="find glass"><span class="sr">Find a body part</span><input id="find" list="part-list" type="search" placeholder="Find any of the 1,600+ body parts…" autocomplete="off"></label>
+      <datalist id="part-list"></datalist>
+    </div>
+    <div class="layers glass" role="toolbar" aria-label="Layers">
+      <button class="dock__btn" data-layer="skin" aria-pressed="true">Skin</button>
+      <button class="dock__btn" data-layer="organs" aria-pressed="true">Organs</button>
+      <button class="dock__btn" data-layer="skeleton" aria-pressed="true">Bones</button>
+      <button class="dock__btn" data-layer="muscles" aria-pressed="false">Muscles</button>
+      <button class="dock__btn" data-layer="vessels" aria-pressed="false">Vessels</button>
+      <button class="dock__btn" data-layer="nerves" aria-pressed="false">Nerves</button>
+    </div>
+    <div class="dock glass" role="toolbar" aria-label="3D view">
+      <button class="dock__btn" data-view="torso" aria-pressed="true">Torso</button>
+      <button class="dock__btn" data-view="head" aria-pressed="false">Head</button>
+      <button class="dock__btn" data-view="pelvis" aria-pressed="false">Pelvis</button>
+      <button class="dock__btn" data-view="full" aria-pressed="false">Full body</button>
+      <button class="dock__btn" data-view="back" aria-pressed="false">Back</button>
+    </div>
+    <p class="stage__hint muted">Drag to rotate · scroll to zoom · right-drag to pan · click any part (<span id="part-count">1,600+</span>)</p>
+    <p class="webgl-off muted" id="webgl-off" hidden>3D is unavailable on this device; all results are in the side panel.</p>
+  </section>
+
+  <aside class="col col--right" aria-label="Results">
+    <section class="panel">
+      <h2 class="step"><b>2</b> Biological age</h2>
+      <div id="bioage"></div>
+    </section>
+    <section class="panel">
+      <h2 class="step"><b>3</b> Your report, on the body</h2>
+      <p class="muted">Every test you enter is compared with published adult reference ranges and lit up on the body part it reflects.</p>
+      <div id="regions" class="regions"></div>
+    </section>
+    <section class="panel">
+      <h2 class="step"><b>4</b> AI risk models</h2>
+      <p class="muted">Twelve models, each trained on its own public dataset and tested on people it never saw. Six were trained on about 51,000 US national-survey exams measured with FibroScan, DXA bone scans, spirometry, hearing tests and dental exams; others come from India, Iran, Europe, the US, Australia and Turkey, and the liver model was tested on a German cohort. The flag line is set to catch about 9 in 10 cases.</p>
+      <div id="cards" class="cards"></div>
+    </section>
+    <section class="panel detail" id="detail"></section>
+  </aside>
+</main>
+
+<!-- ========================= EVIDENCE ========================= -->
+<main id="view-evidence" class="view view--page" hidden>
+  <div class="page">
+    <h1>Does each model work? What we measured</h1>
+    <p class="lede">Every number is <b>out-of-fold</b>: each patient was scored by a model that never saw them (5 repeats × 5-fold cross-validation, seed 42, bootstrap 95% CIs). Each model is compared with the single test a clinician would read first. Rerun with <code>python evaluate.py</code>.</p>
+    <div id="ev-cards" class="ev-grid"></div>
+    <section class="panel">
+      <h2>Heart: tested in hospitals it never saw</h2>
+      <p class="muted">Trained on four hospitals, tested on the fifth, for each in turn (from our earlier project CardioAI).</p>
+      <div class="table-wrap"><table class="tbl" id="ev-heart"></table></div>
+    </section>
+    <section class="panel">
+      <h2>Published equations: checked before use</h2>
+      <ul class="prose-list">
+        <li><b>10-year heart attack/stroke risk (Pooled Cohort Equations, Goff 2014):</b> reproduces the guideline’s worked examples (2.1%, 3.0%, 5.3%, 6.1%) to within 0.1 percentage points.</li>
+        <li><b>Biological age (PhenoAge, Levine 2018):</b> on 7,821 NHANES 2017–2020 adults it correlates r = 0.92 with real age, with a mean difference of −0.9 years (SD 8.3), matching the original paper.</li>
+        <li>Rerun with <code>python tools/validate_scores.py</code>.</li>
+      </ul>
+    </section>
+    <section class="panel">
+      <h2>Lab reference layer: every cut-off and where it comes from</h2>
+      <p class="muted">This layer is rule-based, not machine learning: each test is compared with a published adult reference interval or guideline cut-off. Labs differ slightly, so the range printed on your own report always wins.</p>
+      <div class="table-wrap"><table class="tbl tbl--left" id="ev-labs"></table></div>
+    </section>
+  </div>
+</main>
+
+<!-- ========================= ABOUT ========================= -->
+<main id="view-about" class="view view--page" hidden>
+  <div class="page prose">
+    <h1>What Organa is, and isn’t</h1>
+    <p class="lede">Organa reads values that are already on a routine lab report and shows, on a 3D body of more than 1,600 real anatomical parts, which parts each result speaks to and how likely each organ is to need attention. It is decision support and a way to understand a report, <b>not a diagnosis</b> and not a medical device.</p>
+    <div class="two">
+      <section class="panel"><h2>How it works</h2><ul>
+        <li><b>Three layers, clearly separated.</b> (1) A <b>reference-range layer</b> for 48 routine tests, each mapped to the body parts it reflects; (2) <b>published clinical equations</b>: eGFR (CKD-EPI 2021), FIB-4, 10-year heart attack/stroke risk (Pooled Cohort Equations) and biological age (PhenoAge); (3) <b>twelve trained AI models</b>.</li>
+        <li><b>Six models trained on the US national health survey (NHANES, 2005–2023)</b>, each against an objective test rather than a diagnosis code: fatty liver and liver scarring (FibroScan, 13,292 adults), osteoporosis (DXA hip scan, 10,981 adults 50+), airflow obstruction (spirometry, 8,002 adults), hearing loss (audiometry, 8,113 adults) and gum disease (dentist’s full-mouth exam, 10,660 adults). Each beats the score or risk factor clinicians use today.</li>
+        <li><b>International data:</b> a gallbladder model from 319 people in Turkey (gallstones on ultrasound), and an external test of the Indian liver model on 608 people in Germany. It did worse there than simply counting abnormal liver tests, and the Evidence page says so.</li>
+        <li><b>Every body part is clickable.</b> For each one Organa says what your report shows about it, which blood tests would check it, and how it is normally examined, including the many parts (lungs, brain, skin, gut) that no blood test can see.</li>
+        <li><b>Five earlier models</b> (heart, liver disease, kidneys, pancreas/diabetes, thyroid) from smaller hospital datasets. All twelve are calibrated logistic regressions that run entirely in your browser; nothing you type leaves your device.</li>
+        <li><b>Exact explanations:</b> each score splits into the contribution of every input, compared with the average patient in that dataset.</li>
+        <li><b>Uncertainty:</b> 200 bootstrap refits give a 90% range for every score.</li>
+        <li><b>Real anatomy:</b> 1,600+ structures from BodyParts3D (bones, muscles, vessels, nerves, brain, organs, glands, eyes, teeth), built from imaging of one real adult male. The thyroid, parathyroids, uterus and ovaries are not in that archive and are drawn schematically, and labelled so.</li>
+      </ul></section>
+      <section class="panel"><h2>Who could be harmed</h2><ul>
+        <li><b>False reassurance.</b> A score below the flag line still misses about 1 in 10 cases by design. A normal-looking result is never a reason to skip care.</li>
+        <li><b>People unlike the training data.</b> Each dataset is small and from one place (Andhra Pradesh, Tamil Nadu, Arizona, Sydney, Tehran and others). Accuracy elsewhere is unknown and probably lower.</li>
+        <li><b>Over-trust.</b> A polished 3D body can look more certain than the evidence is. Uncertainty and caveats are shown on every card.</li>
+      </ul></section>
+    </div>
+    <section class="panel"><h2>Limitations</h2><ul>
+      <li><b>Models are independent:</b> each was trained on different people, so the five scores are not one joint prediction for one person.</li>
+      <li><b>Kidney and thyroid look near-perfect</b> (AUROC ≈ 0.99) because those datasets are easy: the thyroid label was assigned largely from TSH and T4, and the kidney cases are clear-cut. Expect lower accuracy on real reports.</li>
+      <li><b>Diabetes</b> was trained only on women of Pima heritage and needs a 2-hour glucose tolerance value, not a fasting glucose.</li>
+      <li><b>Liver</b> is only moderately accurate (AUROC 0.75), and its data came from a hospital where 71% had liver disease, so probabilities run high.</li>
+      <li><b>Heart</b> was tested in 5 hospitals and failed to transfer to one (Tehran), where “no chest pain” meant low risk.</li>
+      <li><b>A blood test can’t see everything.</b> Lungs, brain, skin, gut, eyes and many other parts have no routine blood marker. Organa says so and names the exam or scan that does check them, rather than inventing a score.</li>
+      <li><b>Reference ranges are not a risk model.</b> “Outside range” means “worth discussing”, not “disease”; about 1 in 20 healthy people fall outside any range by chance. Female hormone ranges depend on the cycle and are not judged.</li>
+      <li><b>The 3D body is one male.</b> Female organs are schematic; sizes and positions vary between people.</li>
+    </ul></section>
+    <section class="panel"><h2>Attribution</h2><ul>
+      <li>3D anatomy: BodyParts3D, © The Database Center for Life Science (DBCLS), CC BY-SA 2.1 Japan; meshes simplified.</li>
+      <li>Liver: Indian Liver Patient Dataset (ILPD), UCI #225. Kidney: Chronic Kidney Disease, UCI #336. Thyroid: Thyroid Disease (allhypo), UCI #102. Gallbladder: Gallstone dataset, UCI #1150 (Turkey). External liver test: HCV data, UCI #571 (Germany). All CC BY 4.0.</li>
+      <li>Diabetes: Pima Indians Diabetes, National Institute of Diabetes and Digestive and Kidney Diseases, via OpenML #37.</li>
+      <li>NHANES 2005–2023 (every cycle with FibroScan, hip DXA, spirometry, audiometry or a full periodontal exam): US Centers for Disease Control and Prevention, National Center for Health Statistics (public domain).</li>
+      <li>pdf.js (Apache-2.0, Mozilla) for reading PDF reports in the browser.</li>
+      <li>Heart: Z-Alizadeh Sani (UCI #411) and UCI Heart Disease (#45), from our earlier project CardioAI.</li>
+      <li>three.js (MIT). Liquid-Glass technique adapted from liquid-glass-react (MIT) and shuding/liquid-glass.</li>
+    </ul></section>
+  </div>
+</main>
+
+<dialog id="import" class="dialog glass">
+  <h2>Import a lab report</h2>
+  <p class="muted">Open a PDF report or paste its text. Organa reads the values on your device: nothing is uploaded. Scanned photos can’t be read yet; type those in.</p>
+  <label class="chip chip--accent filepick">Choose PDF or text file<input id="import-file" type="file" accept=".pdf,.txt,application/pdf,text/plain"></label>
+  <textarea id="import-text" rows="9" placeholder="Haemoglobin   12.4   g/dL   13.0–17.0&#10;SGPT (ALT)    64     U/L&#10;HbA1c         7.2    %&#10;…"></textarea>
+  <p class="muted" id="import-msg" role="status"></p>
+  <div class="row"><button class="chip chip--accent" id="import-go" type="button">Read pasted text</button><button class="chip" id="import-close" type="button">Cancel</button></div>
+</dialog>
+<p class="toast glass" id="toast" role="status" hidden></p>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
