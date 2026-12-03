@@ -1,5 +1,9 @@
 # Organa
 
+**Live demo:** https://aryanjaykadu.github.io/Organa/ · try a demo profile: [men's health check](https://aryanjaykadu.github.io/Organa/?demo=4#body), [older woman, bones + lungs](https://aryanjaykadu.github.io/Organa/?demo=5#body)
+
+![Organa: a lab report mapped onto a 1,658-part 3D body](docs/images/mens-health.png)
+
 **One lab report. Every body part. In 3D.** You type values from a routine blood report, and Organa maps each one onto a 3D body of **1,658 clickable parts**: bones, muscles, vessels, nerves, brain, organs, glands, eyes, teeth, testes and prostate. All of it runs in the browser, in three clearly separated layers:
 
 1. **Reference-range layer**: 45 routine tests (CBC, sugar, lipids, LFT, KFT, minerals, vitamins, thyroid, hormones, PSA, CK, NT-proBNP, enzymes). Each is checked against a published adult range or guideline cut-off and linked to the body parts it reflects. It is rule-based, not machine learning.
@@ -11,6 +15,11 @@ You can **import a lab report** as a PDF or pasted text. Values and units are re
 Click any part, or search for it ("testicle", "retina", "femur"). Organa shows what your report says about that part, which blood tests would check it, and how it's normally examined. For parts no blood test can see, such as the lungs, brain, skin and gut, it says so.
 
 A prototype for Goa Buildathon ’27. It is research software, **not a medical device and not a diagnosis**.
+
+## Screenshots
+| Bones and lungs demo | Evidence page |
+|---|---|
+| ![Older woman demo: bones and lungs flagged, biological age](docs/images/hero.png) | ![Evidence page: every model against a clinical baseline](docs/images/evidence.png) |
 
 ## Run it
 ```
