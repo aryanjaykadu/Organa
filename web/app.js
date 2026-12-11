@@ -4,6 +4,8 @@ import { initBody, LEVEL_COLORS, SYSTEMS } from './body.js';
 import { liquidGlass } from './liquid-glass.js';
 import { REGIONS, TESTS, TEST, LAB_GROUPS, classify, eGFR, gfrStage, fib4, fib4Band, pce, pceBand, phenoAge, PHENO_INPUTS } from './labs.js';
 import { parseReport, pdfText } from './report-import.js';
+import { triage, renderCare, nextStepHTML, initCare, careShown, findNearby } from './care.js';
+import { initVoice } from './voice.js';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -103,6 +105,7 @@ const DEMOS = [
   ['Men’s health check', { noise: '1', guns: '0', age: 56, sex: '1', weight: 92, height: 175, waist: 106, smoke: '2', sbp: 134, dbp: 86, htn: '0', bpmed: '0', dm: '0', asthma: '0', fracture: '0', black: '0', cp: '0', stt: '0', lvh: '0', hb: 13.6, wbc: 9.2, plt: 210, lymph: 22, eos: 5, rdw: 13.9, mcv: 92, fglu: 104, hba1c: 5.9, tchol: 214, ldl: 136, hdl: 41, tg: 180, alt: 38, ast: 30, alp: 90, ggt: 55, alb: 4.2, creat: 1.1, crp: 3.2, testo: 212, lh: 11.2, fsh: 16.8, prl: 9, psa: 6.4, vitd: 22, ck: 180 }],
   ['Older woman, bones + lungs', { age: 68, sex: '0', preg: 2, weight: 51, height: 154, waist: 80, smoke: '1', sbp: 138, dbp: 80, htn: '1', bpmed: '1', dm: '0', asthma: '1', fracture: '1', black: '0', hb: 12.1, wbc: 7.4, plt: 230, lymph: 28, eos: 7, rdw: 13.6, mcv: 91, fglu: 96, hba1c: 5.6, tchol: 226, ldl: 132, hdl: 58, tg: 130, alt: 18, ast: 22, alp: 118, ggt: 20, alb: 4.0, creat: 0.8, ca: 9.1, phos: 3.6, vitd: 14, pth: 78, crp: 2.1, tsh: 2.6 }],
   ['Chest pain workup', { noise: '1', guns: '1', age: 63, sex: '1', weight: 84, height: 174, waist: 98, smoke: '2', sbp: 146, dbp: 88, htn: '1', bpmed: '1', dm: '0', asthma: '0', fracture: '0', black: '0', cp: '1', stt: '1', lvh: '0', hb: 13.8, wbc: 8.8, plt: 240, lymph: 25, rdw: 13.4, mcv: 90, fglu: 130, hba1c: 6.2, tchol: 246, ldl: 168, hdl: 36, tg: 190, tbil: 0.9, dbil: 0.3, alt: 35, ast: 30, alp: 95, tp: 7.1, alb: 4.1, creat: 1.1, urea: 34, na: 141, k: 4.3, crp: 5.5, bnp: 310, ck: 150, tsh: 2.1, t3: 115, t4: 7.8, thx: '0' }],
+  ['Critical values (emergency)', { age: 61, sex: '1', weight: 72, height: 168, smoke: '0', sbp: 168, dbp: 96, htn: '1', bpmed: '1', dm: '1', asthma: '0', fracture: '0', black: '0', cp: '0', hb: 9.4, wbc: 11.2, plt: 210, fglu: 486, hba1c: 11.2, tchol: 210, hdl: 38, creat: 3.4, urea: 112, na: 129, k: 6.8, ca: 8.6, alt: 40, ast: 36, alb: 3.4, tsh: 2.2 }],
 ];
 
 /* ------------------------------------------------------------ validated models */
@@ -161,7 +164,7 @@ const LEVEL_TEXT = { low: 'Below the flag line', mid: 'Flag: worth a follow-up',
 const LAB_TEXT = { low: 'Within range', mid: 'Borderline', high: 'Outside range', na: 'No single range' };
 
 /* ------------------------------------------------------------ evaluate everything */
-let R = {}, LAB = [], SCORES = {}, REG = {};
+let R = {}, LAB = [], SCORES = {}, REG = {}, CARE = null;
 function regionsOfTest(t, key = 'direct') {
   const male = val('sex');
   return (t[key] || []).flatMap(r => r === 'gonads' ? (male === 1 ? ['testes'] : male === 0 ? ['ovaries'] : ['testes', 'ovaries']) : [r]);
@@ -198,6 +201,9 @@ function render() {
   $$('[data-female]').forEach(el => { el.hidden = male === 1; });
   $$('[data-male]').forEach(el => { el.hidden = male === 0; });
   evaluate();
+  CARE = triage({ LAB, SCORES, R, levelOf, NAMES, pct, cv, val });
+  renderCare(CARE);
+  $('#next').innerHTML = nextStepHTML(CARE);
   // filled-in counters on each input group
   GROUPS.forEach(g => { const n = g.fields.filter(f => val(f.key) != null).length, el = $(`[data-count="${g.id}"]`); if (el) el.textContent = n ? `${n} of ${g.fields.length} filled` : g.tag; });
 
@@ -342,10 +348,11 @@ function renderEvidence() {
 
 /* ------------------------------------------------------------ boot */
 function showTab(name) {
-  if (!['body', 'evidence', 'about'].includes(name)) name = 'body';
+  if (!['body', 'care', 'evidence', 'about'].includes(name)) name = 'body';
   $$('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
   $$('.view').forEach(v => { v.hidden = v.id !== 'view-' + name; });
   if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
+  if (name === 'care') careShown();
 }
 const LAYERS = { organs: ['brain', 'heart', 'respiratory', 'digestive', 'urinary', 'endocrine', 'reproductive', 'female', 'senses'], skin: ['skin'], skeleton: ['skeleton'], muscles: ['muscles'], vessels: ['vessels'], nerves: ['nerves'] };
 const layerOn = { organs: true, skin: true, skeleton: true, muscles: false, vessels: false, nerves: false };
@@ -421,6 +428,25 @@ async function boot() {
   }));
   $$('[data-layer]').forEach(b => b.addEventListener('click', () => { layerOn[b.dataset.layer] = !layerOn[b.dataset.layer]; applyLayers(); }));
   renderEvidence();
+  initCare({ showTab });
+  $('#next').addEventListener('click', e => { if (e.target.closest('[data-tab-go]')) { findNearby(CARE?.sev === 'emergency' ? 'emergency' : CARE?.specs.find(s => s.key !== 'emergency')?.key); } });
+  initVoice({
+    setValues(values) { // spoken values arrive in each test's default unit
+      const ok = [], bad = [];
+      for (const [k, v] of Object.entries(values)) {
+        const f = FIELDS[k]; if (!f) continue;
+        if (v < (f.min ?? 0) || (f.max != null && v > f.max)) { bad.push(k); continue; }
+        S[k] = v; if (f.units) U[k] = 0; ok.push(k);
+      }
+      if (ok.length) { syncInputs(); $$('.demo').forEach(d => d.setAttribute('aria-pressed', 'false')); render(); }
+      return { ok, bad };
+    },
+    labLevel: k => LAB.find(L => L.t.key === k)?.level || (val(k) != null ? 'na' : null),
+    label: k => FIELDS[k]?.label || k,
+    state: () => ({ LAB, REG, R, SCORES, CARE, assessed: ORGANS.filter(o => !R[o].missing).length }),
+    regionLevel: r => REG[r]?.level || 'na',
+    showTab, findNearby,
+  });
   render();
   try {
     body = await initBody({ host: $('#scene'), labelsHost: $('#labels'), reduced, onPick: p => p ? choose({ type: 'part', id: p.id }, false) : null });

@@ -7,6 +7,7 @@
 <title>Organa</title>
 <meta name="description" content="One lab report. Every body part. In 3D. A research prototype that maps routine lab values onto validated organ risk models, reference ranges and a 1,600-part 3D body.">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="lib/leaflet/leaflet.css">
 <link rel="stylesheet" href="styles.css">
 <script type="importmap">{"imports":{"three":"./lib/three.module.js"}}</script>
 </head>
@@ -17,9 +18,11 @@
   <a class="brand" href="#body"><img src="assets/logo.svg" width="30" height="30" alt=""><span>Organa<small>One report. Every body part.</small></span></a>
   <nav class="seg" role="tablist" aria-label="Views">
     <button class="seg__btn" data-tab="body" aria-selected="true">Body</button>
+    <button class="seg__btn" data-tab="care" aria-selected="false">Care near me</button>
     <button class="seg__btn" data-tab="evidence" aria-selected="false">Evidence</button>
     <button class="seg__btn" data-tab="about" aria-selected="false">About &amp; limits</button>
   </nav>
+  <button class="voice-btn" id="voice-open" type="button" aria-expanded="false" aria-controls="voice"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>Voice · भाषा</button>
   <span class="nav__note">Research prototype · not a diagnosis</span>
 </header>
 
@@ -64,6 +67,10 @@
   </section>
 
   <aside class="col col--right" aria-label="Results">
+    <section class="panel next">
+      <h2 class="step"><b>!</b> What to do next</h2>
+      <div id="next"></div>
+    </section>
     <section class="panel">
       <h2 class="step"><b>2</b> Biological age</h2>
       <div id="bioage"></div>
@@ -80,6 +87,34 @@
     </section>
     <section class="panel detail" id="detail"></section>
   </aside>
+</main>
+
+<!-- ========================= CARE ========================= -->
+<main id="view-care" class="view view--page" hidden>
+  <div class="page">
+    <h1>How soon, which doctor, and where</h1>
+    <p class="lede">Organa turns your report into a <b>follow-up level</b> (emergency, within 1–2 days, within 1–2 weeks, or routine), the <b>kind of doctor</b> each finding needs, and <b>hospitals, clinics and specialists near you</b> from OpenStreetMap. The rules are published cut-offs, not a validated triage tool. If you feel unwell, don’t wait for an app.</p>
+    <section class="panel sev" id="care-sev"></section>
+    <div class="care-grid">
+      <section class="panel">
+        <h2>Who to see</h2>
+        <p class="muted">Each finding is routed to the doctor who usually handles it. A general physician can see all of them first.</p>
+        <div id="care-specs" class="specs"></div>
+      </section>
+      <section class="panel">
+        <h2>Care near you</h2>
+        <div class="row careq-row">
+          <button class="chip chip--accent" id="care-locate" type="button">Use my location</button>
+          <form id="care-q" class="careq"><input id="care-place" type="search" placeholder="or type a city, area or PIN code" aria-label="City, area or PIN code"><button class="chip" type="submit">Search</button></form>
+        </div>
+        <p class="muted" id="care-msg" role="status">Your location is rounded to about 1 km and sent only to OpenStreetMap to find places. Your lab values never leave this device.</p>
+        <div class="row" id="care-filters"></div>
+        <div id="care-map" class="care-map"></div>
+        <ol id="care-list" class="places"></ol>
+      </section>
+    </div>
+    <p class="muted">Map data © OpenStreetMap contributors (ODbL), searched with the Overpass API and Nominatim. Listings are kept by volunteers and may be out of date, so call ahead. Emergency numbers are for India: 108 ambulance, 112 all emergencies.</p>
+  </div>
 </main>
 
 <!-- ========================= EVIDENCE ========================= -->
@@ -121,6 +156,8 @@
         <li><b>International data:</b> a gallbladder model from 319 people in Turkey (gallstones on ultrasound), and an external test of the Indian liver model on 608 people in Germany. It did worse there than simply counting abnormal liver tests, and the Evidence page says so.</li>
         <li><b>Every body part is clickable.</b> For each one Organa says what your report shows about it, which blood tests would check it, and how it is normally examined, including the many parts (lungs, brain, skin, gut) that no blood test can see.</li>
         <li><b>Five earlier models</b> (heart, liver disease, kidneys, pancreas/diabetes, thyroid) from smaller hospital datasets. All twelve are calibrated logistic regressions that run entirely in your browser; nothing you type leaves your device.</li>
+        <li><b>What to do next:</b> a rule-based triage turns critical values, severe blood pressure, typical chest pain and every flagged result into a follow-up level (emergency, 1–2 days, 1–2 weeks, routine) and the kind of doctor to see, then finds matching hospitals and clinics nearby on OpenStreetMap.</li>
+        <li><b>Two-way voice in 12 Indian languages:</b> speak test values or questions (“शुगर 140”, “சுருக்கம்”) and hear the answer back. Replies are fixed templates, listed in <code>i18n.js</code> for native-speaker review.</li>
         <li><b>Exact explanations:</b> each score splits into the contribution of every input, compared with the average patient in that dataset.</li>
         <li><b>Uncertainty:</b> 200 bootstrap refits give a 90% range for every score.</li>
         <li><b>Real anatomy:</b> 1,600+ structures from BodyParts3D (bones, muscles, vessels, nerves, brain, organs, glands, eyes, teeth), built from imaging of one real adult male. The thyroid, parathyroids, uterus and ovaries are not in that archive and are drawn schematically, and labelled so.</li>
@@ -148,6 +185,7 @@
       <li>NHANES 2005–2023 (every cycle with FibroScan, hip DXA, spirometry, audiometry or a full periodontal exam): US Centers for Disease Control and Prevention, National Center for Health Statistics (public domain).</li>
       <li>pdf.js (Apache-2.0, Mozilla) for reading PDF reports in the browser.</li>
       <li>Heart: Z-Alizadeh Sani (UCI #411) and UCI Heart Disease (#45), from our earlier project CardioAI.</li>
+      <li>Care near me: map data © OpenStreetMap contributors (ODbL), searched with the Overpass API and Nominatim; map drawn with Leaflet 1.9.4 (BSD-2-Clause). Voice: the browser’s Web Speech API (speech recognition may be processed by the browser vendor’s cloud service) and on-device speech synthesis.</li>
       <li>three.js (MIT). Liquid-Glass technique adapted from liquid-glass-react (MIT) and shuding/liquid-glass.</li>
     </ul></section>
   </div>
@@ -161,6 +199,20 @@
   <p class="muted" id="import-msg" role="status"></p>
   <div class="row"><button class="chip chip--accent" id="import-go" type="button">Read pasted text</button><button class="chip" id="import-close" type="button">Cancel</button></div>
 </dialog>
+<aside class="voice glass" id="voice" aria-label="Voice assistant" hidden>
+  <div class="voice__head">
+    <b>Talk to Organa</b>
+    <select id="voice-lang" aria-label="Language"></select>
+    <button class="chip" id="voice-close" type="button" aria-label="Close voice panel">✕</button>
+  </div>
+  <div class="voice__log" id="voice-log" aria-live="polite"></div>
+  <div class="voice__bar">
+    <button class="mic" id="voice-mic" type="button" aria-pressed="false" aria-label="Hold a conversation: tap and speak"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg></button>
+    <form id="voice-form" class="voice__form"><input id="voice-text" type="text" autocomplete="off" placeholder="or type: sugar 140 · summary · doctor"><button class="chip" type="submit">Send</button></form>
+  </div>
+  <div class="row"><button class="chip" id="voice-summary" type="button">Read my summary aloud</button><button class="chip" id="voice-stop" type="button">Stop speaking</button></div>
+  <p class="muted" id="voice-note"></p>
+</aside>
 <p class="toast glass" id="toast" role="status" hidden></p>
 
 <script type="module" src="app.js"></script>

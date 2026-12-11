@@ -10,11 +10,16 @@
 2. **Published clinical equations**: eGFR (CKD-EPI 2021), FIB-4, 10-year heart attack/stroke risk (Pooled Cohort Equations) and **biological age** (PhenoAge). Both new equations are checked against published values in `tools/validate_scores.py`.
 3. **Twelve trained AI models**, each with an out-of-fold evaluation, uncertainty and per-input explanations. Six were trained on every NHANES survey cycle that ran the reference test (about 51,000 exams, 2005–2023): FibroScan for fatty liver and scarring, DXA for osteoporosis, spirometry for lung obstruction, audiometry for hearing loss, and a full-mouth dental exam for gum disease. Others come from India, Iran, Europe, the US, Australia and Turkey, and the Indian liver model was tested on a German cohort.
 
+**New for Innovate for Impact 2026:**
+- **What to do next.** A rule-based triage reads critical lab values, severe blood pressure, typical chest pain and every flagged result. It gives one follow-up level: *emergency (call 108)*, *within 1–2 days*, *within 1–2 weeks* or *routine*. It also names the kind of doctor each finding needs: nephrologist, cardiologist, endocrinologist and so on.
+- **Care near me.** Using your location (rounded to about 1 km) or a typed city or PIN code, Organa finds hospitals, clinics and specialists near you on OpenStreetMap. It ranks them by distance and specialty match, with call and directions links. Try the [critical-values demo](https://aryanjaykadu.github.io/Organa/?demo=7#care).
+- **Two-way voice in 12 Indian languages.** The languages are English, Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Urdu, Kannada, Odia, Malayalam and Punjabi. You can speak values ("शुगर 140", "சுகர் 180", "BP 150 by 95") or questions ("रिपोर्ट बताओ", "डॉक्टर"), and Organa speaks the answer back. Test names are matched across scripts with a consonant-skeleton trick, because the nine Brahmi-derived Unicode blocks share one layout. Replies are fixed templates in `web/i18n.js`, written to be checked by native speakers.
+
 You can **import a lab report** as a PDF or pasted text. Values and units are read on your device, and nothing is uploaded.
 
 Click any part, or search for it ("testicle", "retina", "femur"). Organa shows what your report says about that part, which blood tests would check it, and how it's normally examined. For parts no blood test can see, such as the lungs, brain, skin and gut, it says so.
 
-A prototype for Goa Buildathon ’27. It is research software, **not a medical device and not a diagnosis**.
+Started for Goa Buildathon ’27; extended for Innovate for Impact 2026 (see [SUBMISSION.md](SUBMISSION.md)). It is research software, **not a medical device and not a diagnosis**.
 
 ## Screenshots
 | Bones and lungs demo | Evidence page |
@@ -25,7 +30,7 @@ A prototype for Goa Buildathon ’27. It is research software, **not a medical d
 ```
 python serve.py            # opens http://localhost:8080 (use --port to change it)
 ```
-It needs no install and no internet. The models, meshes and three.js are all inside `web/`.
+It needs no install. Everything works offline except *Care near me* (OpenStreetMap) and speech recognition, which in Chrome and Edge uses the browser's cloud speech service. The models, meshes and three.js are all inside `web/`.
 
 ## Rebuild from source (optional)
 ```
@@ -49,6 +54,9 @@ Both need the raw downloads in `data/raw/` (see Data below). The BodyParts3D zip
 | `tools/build_body.py` | Every named BodyParts3D structure becomes one part, tagged by body system, simplified and quantised (uses helpers from `tools/build_meshes.py`) |
 | `web/labs.js` | 45 tests: reference ranges, units, linked body regions, sources; eGFR and FIB-4 |
 | `web/body.js` | three.js atlas: parts merged per system (~15 draw calls), per-part picking and colouring, layers, schematic thyroid/parathyroids/female pelvic organs |
+| `web/care.js` | Severity triage (critical values, NICE severe-hypertension cut-off, KDIGO G5), finding → specialty routing, OpenStreetMap search (Nominatim + Overpass) and Leaflet map |
+| `web/voice.js` | Web Speech recognition and synthesis, Indic digit normalisation, cross-script test-name matching, intents |
+| `web/i18n.js` | Every sentence the voice can say, in 12 languages |
 | `web/app.js` | Lab inputs with unit conversion, the three layers, part search, detail panel, demo profiles, evidence page |
 | `web/data/organs/heart.json` | Heart model reused from our earlier project CardioAI (validated in 5 hospitals) |
 
@@ -88,3 +96,5 @@ Put these in `data/raw/` to rebuild:
 - NHANES (2005–2023): US CDC / National Center for Health Statistics, public domain. Analyses are unweighted.
 - pdf.js: Mozilla, Apache-2.0 (`web/lib/pdfjs/`).
 - three.js: MIT licence.
+- Leaflet 1.9.4: BSD-2-Clause (`web/lib/leaflet/`). Map data © OpenStreetMap contributors, ODbL; place search via Nominatim and the Overpass API.
+- Voice: the browser's Web Speech API (SpeechRecognition / speechSynthesis).
