@@ -156,7 +156,8 @@ export function renderCare(t) {
 
 /* ------------------------------------------------------------ nearby care (OpenStreetMap) */
 let Lf = null, map = null, layer = null, here = null, places = [], filter = null, busy = false;
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+// public Overpass instances, asked two at a time; any one can be down or rate-limited
+const OVERPASS = [['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'], ['https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']];
 const round = x => Math.round(x * 100) / 100; // ~1 km: coarse on purpose
 const km = (a, b) => { const R = 6371, r = Math.PI / 180, dLa = (b.lat - a.lat) * r, dLo = (b.lon - a.lon) * r; const h = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
 const msg = t => { const m = $('#care-msg'); if (m) m.textContent = t; };
@@ -210,22 +211,45 @@ async function setHere(lat, lon, label) {
   if (map) map.setView([lat, lon], 13);
   await search();
 }
+async function overpassAt(url, q) {
+  const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw new Error(url + ' ' + r.status);
+  const j = await r.json(); // errors come back as 200 with an error/remark field
+  if (!Array.isArray(j.elements) || j.error || /error/i.test(j.remark || '')) throw new Error(url + ' ' + (j.error || j.remark || 'bad reply'));
+  return j.elements;
+}
 async function overpass(radius) {
   const { lat, lon } = here;
   const q = `[out:json][timeout:25];(nwr(around:${radius},${lat},${lon})["amenity"~"^(hospital|clinic|doctors|dentist)$"];nwr(around:${radius},${lat},${lon})["healthcare"~"^(hospital|clinic|doctor|dentist|centre)$"];);out center tags 400;`;
   let err;
-  for (const url of OVERPASS) {
-    try { const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(20000) }); if (r.ok) return (await r.json()).elements; err = new Error(r.status); }
-    catch (e) { err = e; }
+  for (const pair of OVERPASS) {
+    try { return await Promise.any(pair.map(u => overpassAt(u, q))); } catch (e) { err = e; }
   }
   throw err;
+}
+// fallback when every Overpass instance fails: Nominatim category search in a box around the point
+async function nominatimPlaces() {
+  const { lat, lon } = here, d = 0.07; // ~8 km
+  const out = [];
+  for (const what of ['hospital', 'clinic', 'doctors', 'dentist']) {
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&q=${what}&viewbox=${lon - d},${lat + d},${lon + d},${lat - d}&bounded=1&limit=40&extratags=1`, { signal: AbortSignal.timeout(15000) });
+      for (const x of await r.json()) out.push({ type: x.osm_type, id: x.osm_id, lat: +x.lat, lon: +x.lon, tags: { name: x.name, amenity: x.type, ...(x.extratags || {}) } });
+    } catch (e) { /* keep what we have */ }
+    await new Promise(res => setTimeout(res, 1100)); // Nominatim policy: at most 1 request per second
+  }
+  if (!out.length) throw new Error('nominatim: nothing');
+  return out;
 }
 async function search() {
   if (busy) return; busy = true;
   msg(`Searching OpenStreetMap near ${here.label}…`);
   try {
-    let els = await overpass(5000);
-    if (els.filter(e => e.tags?.name).length < 12) els = await overpass(15000);
+    let els;
+    try {
+      els = await overpass(5000);
+      if (els.filter(e => e.tags?.name).length < 12) els = await overpass(15000);
+    } catch (e) { console.warn('Overpass unavailable, using Nominatim', e); msg(`Map-data servers are busy; trying a second OpenStreetMap service near ${here.label}…`); els = await nominatimPlaces(); }
     const seen = new Set();
     places = els.map(e => {
       const t = e.tags || {}, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon, name = t.name || t['name:en'];
