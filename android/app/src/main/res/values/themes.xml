@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.Organa" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <color name="paper">#F4F5F9</color>
+    <color name="lavender">#D8D0F5</color>
+</resources>

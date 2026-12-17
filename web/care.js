@@ -131,7 +131,7 @@ export function nextStepHTML(t) {
   return `<div class="nx" data-level="${SEV_LEVEL[t.sev]}" data-sev="${t.sev}"><b>${esc(I.title)}</b>
     ${who.length ? `<small>Suggested: ${esc(who.join(', '))}</small>` : ''}
     ${t.sev === 'emergency' ? `<a class="call" href="tel:108">Call 108</a>` : ''}</div>
-    <button class="chip chip--accent" data-tab-go="care" type="button">Find ${t.sev === 'emergency' ? 'the nearest emergency department' : who.length ? 'these doctors nearby' : 'a doctor nearby'} →</button>`;
+    <button class="chip chip--accent" data-tab-go="care" type="button">Find ${t.sev === 'emergency' ? 'the nearest emergency department' : who.length ? 'these doctors nearby' : 'a doctor nearby'}</button>`;
 }
 
 export function renderCare(t) {
@@ -140,13 +140,13 @@ export function renderCare(t) {
   el.dataset.level = SEV_LEVEL[t.sev]; el.dataset.sev = t.sev;
   el.innerHTML = `<div class="sev__head"><span class="sev__when">${esc(I.when || '—')}</span><h2>${esc(I.title)}</h2></div><p>${esc(I.text)}</p>
     ${t.alerts.length ? `<ul class="alerts">${t.alerts.map(a => `<li data-level="${SEV_LEVEL[a.sev]}">${esc(a.text)}</li>`).join('')}</ul>` : ''}
-    ${t.sev === 'emergency' || t.sev === 'urgent' ? `<div class="row"><a class="call" href="tel:108">Call 108 · ambulance</a><a class="call call--2" href="tel:112">Call 112 · emergency</a></div>` : ''}`;
+    ${t.sev === 'emergency' || t.sev === 'urgent' ? `<div class="row"><a class="call" href="tel:108">Call 108 for an ambulance</a><a class="call call--2" href="tel:112">Call 112</a></div>` : ''}`;
   const specs = t.specs.length ? t.specs : t.sev === 'none' ? [{ key: 'gp', sev: 'none', reasons: ['Yearly check-up'], regions: [] }] : [];
   $('#care-specs').innerHTML = !specs.length ? `<p class="muted">Nothing to suggest yet.</p>` : specs.map(s => `
     <article class="spec" data-level="${SEV_LEVEL[s.sev]}">
       <div><h3>${esc(SPECS[s.key].label)}</h3><small>${esc(SPECS[s.key].plain)}</small></div>
       <span class="spec__when">${esc(SEV_INFO[s.sev].when)}</span>
-      <p class="spec__why">${esc(s.reasons.slice(0, 5).join(' · '))}${s.reasons.length > 5 ? ` · +${s.reasons.length - 5} more` : ''}</p>
+      <p class="spec__why">${esc(s.reasons.slice(0, 5).join('; '))}${s.reasons.length > 5 ? `; ${s.reasons.length - 5} more` : ''}</p>
       <button class="chip" data-find="${s.key}" aria-pressed="${filter === s.key}" type="button">Find nearby</button>
     </article>`).join('');
   $$('[data-find]', $('#care-specs')).forEach(b => b.addEventListener('click', () => findNearby(b.dataset.find)));
@@ -295,18 +295,18 @@ function renderPlaces() {
     <li data-fit="${p.fit}" data-id="${p.id}">
       <span class="pn">${i + 1}</span>
       <div><b>${esc(p.name)}</b>
-        <small>${esc(KIND[p.kind] || 'Health facility')} · ${p.dist < 1 ? Math.round(p.dist * 1000) + ' m' : p.dist.toFixed(1) + ' km'}${p.emergency === 'yes' ? ' · 24 h emergency' : ''}${p.fit === 3 && label ? ` · matches ${esc(label)}` : p.fit === 1 && filter && filter !== 'emergency' ? ' · hospital, may have this department' : ''}</small>
+        <small>${esc(KIND[p.kind] || 'Health facility')}, ${p.dist < 1 ? Math.round(p.dist * 1000) + ' m' : p.dist.toFixed(1) + ' km'}${p.emergency === 'yes' ? ', 24-hour emergency' : ''}${p.fit === 3 && label ? `, matches ${esc(label)}` : p.fit === 1 && filter && filter !== 'emergency' ? ', hospital that may have this department' : ''}</small>
         ${p.addr ? `<small>${esc(p.addr)}</small>` : ''}
         <span class="row">${p.phone ? `<a class="chip" href="tel:${esc(p.phone.split(/[;,]/)[0].replace(/\s+/g, ''))}">Call</a>` : ''}<a class="chip" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}">Directions</a>${p.web ? `<a class="chip" target="_blank" rel="noopener" href="${esc(/^https?:/.test(p.web) ? p.web : 'https://' + p.web)}">Website</a>` : ''}</span>
       </div></li>`).join('');
   if (!map || !Lf) return;
   layer.clearLayers();
-  Lf.circleMarker([here.lat, here.lon], { radius: 8, color: '#64D2FF', weight: 3, fillOpacity: .5 }).addTo(layer).bindTooltip(here.label.startsWith('your') ? 'You (approx.)' : here.label);
+  Lf.circleMarker([here.lat, here.lon], { radius: 8, color: '#5B4BB7', weight: 3, fillOpacity: .5 }).addTo(layer).bindTooltip(here.label.startsWith('your') ? 'You (approx.)' : here.label);
   const pts = [[here.lat, here.lon]];
   ranked.forEach((p, i) => {
-    const c = p.fit >= 3 ? '#30D158' : p.fit >= 1 ? '#0A84FF' : '#8E8E98';
+    const c = p.fit >= 3 ? '#2C7A55' : p.fit >= 1 ? '#24689A' : '#8A8FAA';
     Lf.circleMarker([p.lat, p.lon], { radius: 7, color: c, weight: 2, fillColor: c, fillOpacity: .75 }).addTo(layer)
-      .bindPopup(`<b>${i + 1}. ${esc(p.name)}</b><br>${esc(KIND[p.kind] || '')} · ${p.dist.toFixed(1)} km${p.phone ? `<br><a href="tel:${esc(p.phone.split(/[;,]/)[0].replace(/\s+/g, ''))}">${esc(p.phone.split(/[;,]/)[0])}</a>` : ''}`);
+      .bindPopup(`<b>${i + 1}. ${esc(p.name)}</b><br>${esc(KIND[p.kind] || '')}, ${p.dist.toFixed(1)} km${p.phone ? `<br><a href="tel:${esc(p.phone.split(/[;,]/)[0].replace(/\s+/g, ''))}">${esc(p.phone.split(/[;,]/)[0])}</a>` : ''}`);
     if (i < 10) pts.push([p.lat, p.lon]);
   });
   if (pts.length > 1) map.fitBounds(pts, { padding: [30, 30], maxZoom: 15 });

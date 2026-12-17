@@ -236,7 +236,7 @@ export function initVoice(a) {
   const saved = localStorage.getItem('organa-lang'), nav = navigator.language;
   lang = LANGS.some(l => l.code === saved) ? saved : LANGS.find(l => l.code === nav)?.code || 'en-IN';
   const sel = $('#voice-lang');
-  sel.innerHTML = LANGS.map(l => `<option value="${l.code}">${esc(l.name)}${l.name !== l.en ? ' · ' + l.en : ''}</option>`).join('');
+  sel.innerHTML = LANGS.map(l => `<option value="${l.code}">${esc(l.name)}${l.name !== l.en ? ' (' + l.en + ')' : ''}</option>`).join('');
   sel.value = lang;
   const loadVoices = () => { voices = synth ? synth.getVoices() : []; };
   loadVoices(); synth?.addEventListener?.('voiceschanged', loadVoices);

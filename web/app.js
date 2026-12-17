@@ -18,7 +18,7 @@ const worst = (a, b) => (RANK[b] || 0) > (RANK[a] || 0) ? b : a;
 const fmtN = v => Math.abs(v) >= 100 ? Math.round(v).toString() : Math.abs(v) >= 10 ? (+v.toFixed(1)).toString() : (+v.toFixed(2)).toString();
 
 const ORGANS = ['heart', 'liver', 'fattyliver', 'fibrosis', 'kidney', 'pancreas', 'thyroid', 'bones', 'lungs', 'gallbladder', 'hearing', 'gums'];
-const NAMES = { heart: 'Heart · coronary disease', liver: 'Liver disease', fattyliver: 'Fatty liver', fibrosis: 'Liver scarring', kidney: 'Kidneys', pancreas: 'Pancreas · diabetes', thyroid: 'Thyroid', bones: 'Bones · osteoporosis', lungs: 'Lungs · airflow', gallbladder: 'Gallbladder · gallstones', hearing: 'Hearing', gums: 'Gums · periodontitis' };
+const NAMES = { heart: 'Heart (coronary disease)', liver: 'Liver disease', fattyliver: 'Fatty liver', fibrosis: 'Liver scarring', kidney: 'Kidneys', pancreas: 'Pancreas (diabetes)', thyroid: 'Thyroid', bones: 'Bones (osteoporosis)', lungs: 'Lungs (airflow)', gallbladder: 'Gallbladder (gallstones)', hearing: 'Hearing', gums: 'Gums (periodontitis)' };
 const SHORT = { heart: 'Heart', liver: 'Liver', fattyliver: 'Fatty liver', fibrosis: 'Liver scarring', kidney: 'Kidneys', pancreas: 'Pancreas', thyroid: 'Thyroid', bones: 'Bones', lungs: 'Lungs', gallbladder: 'Gallbladder', hearing: 'Hearing', gums: 'Gums' };
 const MODEL_REGION = { heart: 'heart', liver: 'liver', fattyliver: 'liver', fibrosis: 'liver', kidney: 'kidneys', pancreas: 'pancreas', thyroid: 'thyroid', bones: 'bones', lungs: 'airways', gallbladder: 'biliary', hearing: 'ears', gums: 'mouth' };
 const REGION_MODELS = {}; for (const [o, r] of Object.entries(MODEL_REGION)) (REGION_MODELS[r] ||= []).push(o);
@@ -189,6 +189,36 @@ function evaluate() {
   for (const s of Object.values(SCORES)) if (s && s.region) bump(s.region, s.level, { kind: 'score', s });
 }
 
+/* ------------------------------------------------------------ tube rack */
+// One tube per panel, in the cap colour of the tube it is drawn into. Fill = share of that panel entered;
+// the label band = its worst result. Clicking opens that panel's inputs.
+const TUBE_CAP = { cbc: ['#D8D0F5', '#5B4BB7'], sugar: ['#DCE2EC', '#4A5872'], lytes: ['#CBEBD8', '#2C7A55'] };
+const BAND = { low: '#4FB582', mid: '#E9B53A', high: '#E2607A' };
+const TUBE_NAME = { cbc: 'Blood', sugar: 'Sugar', lipid: 'Lipids', liver: 'Liver', kidney: 'Kidney', lytes: 'Salts', vit: 'Vitamins', thyroid: 'Thyroid', horm: 'Hormones', heart: 'Heart', panc: 'Pancreas' };
+function renderRack() {
+  const el = $('#rack'); if (!el) return;
+  const rank = { na: 0, low: 1, mid: 2, high: 3 };
+  el.innerHTML = LAB_GROUPS.map(([g, title]) => {
+    const n = TESTS.filter(t => t.g === g).length, got = LAB.filter(L => L.t.g === g);
+    const lv = got.reduce((a, L) => rank[L.level] > rank[a] ? L.level : a, 'na');
+    const [cap, deep] = TUBE_CAP[g] || ['#F5E3A8', '#8C6A0C'];
+    const f = n ? got.length / n : 0, top = 20 + 72 * (1 - f);
+    const body = 'M4 16 V86 a11 11 0 0 0 22 0 V16 Z';
+    return `<button class="tube" type="button" data-open-group="${g}" title="${esc(title)}: ${got.length} of ${n} entered">
+      <svg viewBox="0 0 30 98" aria-hidden="true"><defs><clipPath id="tc-${g}"><path d="${body}"/></clipPath></defs>
+      <rect x="0" y="0" width="30" height="16" rx="5" fill="${cap}"/><rect x="0" y="11" width="30" height="5" rx="2" fill="${deep}" opacity=".3"/>
+      <path d="${body}" fill="#fff"/>${f ? `<rect x="0" y="${top}" width="30" height="98" fill="#E9A3AE" clip-path="url(#tc-${g})"/>` : ''}
+      ${got.length && BAND[lv] ? `<rect x="4" y="28" width="22" height="6" fill="${BAND[lv]}"/>` : ''}
+      <path d="${body}" fill="none" stroke="#20233F" stroke-opacity=".5" stroke-width="1.2"/></svg>
+      <b>${TUBE_NAME[g] || g}</b><span>${got.length ? `${got.length}/${n}` : '–'}</span></button>`;
+  }).join('');
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-open-group]'); if (!b) return;
+  const d = document.querySelector(`details.group[data-g="${b.dataset.openGroup}"]`);
+  if (d) { d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); d.querySelector('input,select')?.focus({ preventScroll: true }); }
+});
+
 /* ------------------------------------------------------------ render */
 let body = null, sel = null; // sel: {type:'model'|'region'|'part', id}
 const REGION_PARTS = {};
@@ -201,6 +231,7 @@ function render() {
   $$('[data-female]').forEach(el => { el.hidden = male === 1; });
   $$('[data-male]').forEach(el => { el.hidden = male === 0; });
   evaluate();
+  renderRack();
   CARE = triage({ LAB, SCORES, R, levelOf, NAMES, pct, cv, val });
   renderCare(CARE);
   $('#next').innerHTML = nextStepHTML(CARE);
@@ -210,7 +241,7 @@ function render() {
   const assessed = ORGANS.filter(o => !R[o].missing), flagged = assessed.filter(o => levelOf(R[o]) !== 'low');
   const out = LAB.filter(L => L.level === 'high' || L.level === 'mid');
   $('#summary').textContent = !assessed.length && !LAB.length ? 'Enter values, or pick a demo, to begin'
-    : `${LAB.length} tests read · ${out.length} outside or borderline · ${assessed.length}/${ORGANS.length} AI models run, ${flagged.length} flagged`;
+    : `${LAB.length} tests read, ${out.length} outside or borderline. ${assessed.length} of ${ORGANS.length} AI models ran, ${flagged.length} flagged`;
   const P = SCORES.pheno;
   $('#bioage').innerHTML = P.missing ? `<p class="muted">Add ${esc(P.missing.join(', '))} to see your biological age.</p>`
     : `<div class="bio" data-level="${P.diff < -1 ? 'low' : P.diff <= 4 ? 'mid' : 'high'}"><span class="big">${Math.round(P.value)}</span><span><b>${Math.abs(P.diff) < 1 ? 'Same as your age' : `${Math.abs(Math.round(P.diff))} years ${P.diff < 0 ? 'younger' : 'older'} than your age (${val('age')})`}</b><small>PhenoAge, from 9 routine blood tests. In US national data each extra year predicted higher mortality. A research measure, not a diagnosis.</small></span></div>`;
@@ -232,7 +263,7 @@ function render() {
       const labs = e.items.filter(i => i.kind === 'lab').map(i => i.L), sc = e.items.filter(i => i.kind === 'score').map(i => i.s);
       const bits = [...sc.map(s => `${s.label.split(' (')[0]} ${s.value.split(' ')[0]}`), ...labs.filter(L => L.level !== 'low').map(L => `${L.t.label} ${fmtN(L.v)}${arrow(L)}`)];
       const okN = labs.filter(L => L.level === 'low').length;
-      return `<button class="rrow" data-r="${r}" data-level="${e.level}" aria-pressed="${sel?.type === 'region' && sel.id === r}">${dot(e.level)}<span><b>${esc(REGIONS[r]?.label || r)}</b><small>${esc(bits.join(' · ') || '')}${bits.length && okN ? ' · ' : ''}${okN ? `${okN} normal` : ''}</small></span></button>`;
+      return `<button class="rrow" data-r="${r}" data-level="${e.level}" aria-pressed="${sel?.type === 'region' && sel.id === r}">${dot(e.level)}<span><b>${esc(REGIONS[r]?.label || r)}</b><small>${esc(bits.join(', ') || '')}${bits.length && okN ? ', ' : ''}${okN ? `${okN} normal` : ''}</small></span></button>`;
     }).join('') +
     (whole.length ? `<div class="whole"><p class="muted">Whole-body tests (no single organ):</p>${whole.map(L => `<span class="tchip" data-level="${L.level}" title="${esc(L.text)}">${esc(L.t.label)} ${fmtN(L.v)}${arrow(L)}</span>`).join('')}</div>` : '') +
     (SCORES.bmi ? `<p class="muted">BMI ${SCORES.bmi.value}: ${esc(SCORES.bmi.text)}.</p>` : '');
@@ -268,7 +299,7 @@ function regionBlock(r, { brief, noModel } = {}) {
   const linked = LAB.filter(L => L.level !== 'low' && L.level !== 'na' && regionsOfTest(L.t, 'affects').includes(r));
   const mos = REGION_MODELS[r] || [];
   const why = labs.filter(L => L.level !== 'low' && (L.dir < 0 ? L.t.low : L.t.high)).map(L => `<p class="note"><b>${esc(L.t.label)}:</b> ${esc(L.dir < 0 ? L.t.low : L.t.high)}</p>`).join('');
-  return `${noModel ? '' : mos.map(mo => `<button class="chip" data-goto-model="${mo}">AI model · ${esc(NAMES[mo])}: ${R[mo]?.missing ? 'needs ' + esc(R[mo].missing.map(k => NEED_LABEL[k] || k).join(', ')) : pct(R[mo].p) + ' · ' + LEVEL_TEXT[levelOf(R[mo])]} →</button>`).join('')}
+  return `${noModel ? '' : mos.map(mo => `<button class="chip" data-goto-model="${mo}">AI model: ${esc(NAMES[mo])}: ${R[mo]?.missing ? 'needs ' + esc(R[mo].missing.map(k => NEED_LABEL[k] || k).join(', ')) : pct(R[mo].p) + ', ' + LEVEL_TEXT[levelOf(R[mo])].toLowerCase()}</button>`).join('')}
     ${scores.map(s => `<p class="kvline">${dot(s.level)} <b>${esc(s.label)}: ${esc(s.value)}</b> <span class="muted">${esc(s.text)}</span></p>`).join('')}
     ${labs.length ? `<ul class="labs">${labs.map(labRow).join('')}</ul>` : ''}
     ${brief ? '' : why}
@@ -285,7 +316,7 @@ function renderDetail() {
     d.innerHTML = `<h3>${dot(e?.level || 'na')} ${esc(REGIONS[sel.id].label)}</h3><p class="muted">${e && e.level !== 'na' ? LAB_TEXT[e.level] === 'Within range' ? 'Everything entered for this area is within range.' : 'Something entered for this area is outside the usual range.' : 'Nothing entered for this area yet.'}</p>${regionBlock(sel.id)}`;
   } else {
     const p = body.parts[sel.id], rs = regionsOfPart(p);
-    d.innerHTML = `<h3>${esc(p.name)}</h3><p class="muted">${esc(SYSTEMS[p.sys]?.label || p.sys)}${p.schematic ? ' · drawn schematically (not in the BodyParts3D scan)' : ' · real anatomy, BodyParts3D'}</p>
+    d.innerHTML = `<h3>${esc(p.name)}</h3><p class="muted">${esc(SYSTEMS[p.sys]?.label || p.sys)}${p.schematic ? ', drawn schematically (not in the BodyParts3D scan)' : ', real anatomy from BodyParts3D'}</p>
       ${rs.length ? rs.slice(0, 2).map((r, i) => `<section class="rblock"><h4>${dot(REG[r]?.level || 'na')} Part of: ${esc(REGIONS[r].label)}</h4>${regionBlock(r, { brief: i > 0 })}</section>`).join('')
         : `<p class="muted">No routine blood test reflects this part. It is checked by physical examination or imaging.</p>`}`;
   }
@@ -330,7 +361,7 @@ function choose(s, focus) {
 function renderEvidence() {
   $('#ev-cards').innerHTML = ['fattyliver', 'fibrosis', 'bones', 'lungs', 'hearing', 'gums', 'gallbladder', 'liver', 'kidney', 'pancreas', 'thyroid'].map(o => {
     const e = M[o].evaluation, op = e.operating_point;
-    return `<section class="panel ev"><h2>${NAMES[o]}</h2><p class="muted">${esc(e.dataset)} · ${esc(e.population)}</p>
+    return `<section class="panel ev"><h2>${NAMES[o]}</h2><p class="muted">${esc(e.dataset)}. ${esc(e.population)}</p>
       <p class="big">${e.auroc.toFixed(3)} <span class="vs">AUROC (95% CI ${e.auroc_ci[0].toFixed(2)}–${e.auroc_ci[1].toFixed(2)})</span></p>
       <p class="vs">vs ${e.baseline.auroc.toFixed(3)} for ${esc(e.baseline.name)}: Δ ${e.delta.value >= 0 ? '+' : ''}${e.delta.value.toFixed(3)} (${e.delta.ci[0].toFixed(3)}, ${e.delta.ci[1].toFixed(3)})</p>
       <dl class="kv"><dt>At the flag line: sensitivity / specificity</dt><dd>${(op.sensitivity * 100).toFixed(0)}% / ${(op.specificity * 100).toFixed(0)}%</dd>

@@ -32,6 +32,22 @@ python serve.py            # opens http://localhost:8080 (use --port to change i
 ```
 It needs no install. Everything works offline except *Care near me* (OpenStreetMap) and speech recognition, which in Chrome and Edge uses the browser's cloud speech service. The models, meshes and three.js are all inside `web/`.
 
+## Android app
+A native app in `android/` (Kotlin, Jetpack Compose) that runs the same engine on the phone, with no server and no account.
+- **Read a report with the camera.** CameraX takes the photo and ML Kit reads it on the device (Latin and Devanagari). The lines are rebuilt into table rows, then matched to the 49 tests. Any name it doesn't know can be taught once; Organa remembers it on the phone.
+- **Two-way voice in 12 Indian languages.** Android speech recognition is set to prefer offline; under *Language packs* you can see which languages work without internet and download the speech pack (Android 13+). Replies are spoken by the phone's text-to-speech voices.
+- **The same models.** The 12 organ models, reference ranges, eGFR, FIB-4, PCE, PhenoAge and severity triage are ported to Kotlin and read the same data as the website. `node tools/export_mobile_assets.mjs` re-exports that data into `android/app/src/main/assets/`.
+- **Liquid glass bar.** The bottom bar uses [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) (Apache-2.0): it blurs on Android 12+ and refracts on Android 13+, with a plain frosted fallback on older phones.
+
+The models were trained on public datasets and run on the phone. They do not retrain on your data.
+
+Build it (Android Studio's JDK, SDK platform 37.2):
+```
+cd android
+./gradlew assembleDebug      # app/build/outputs/apk/debug/app-debug.apk
+```
+To install on a phone, either copy the APK over and allow "Install unknown apps" for your file manager, or connect over USB with debugging on and run `adb install -r app-debug.apk`.
+
 ## Rebuild from source (optional)
 ```
 pip install numpy pandas scikit-learn scipy
@@ -57,6 +73,8 @@ Both need the raw downloads in `data/raw/` (see Data below). The BodyParts3D zip
 | `web/care.js` | Severity triage (critical values, NICE severe-hypertension cut-off, KDIGO G5), finding → specialty routing, OpenStreetMap search (Nominatim + Overpass) and Leaflet map |
 | `web/voice.js` | Web Speech recognition and synthesis, Indic digit normalisation, cross-script test-name matching, intents |
 | `web/i18n.js` | Every sentence the voice can say, in 12 languages |
+| `android/` | Native Android app: camera OCR, offline voice, on-device models, liquid-glass UI |
+| `tools/export_mobile_assets.mjs` | Exports the web's tests, synonyms, voice vocabulary, 12-language text and demos to JSON for the app |
 | `web/app.js` | Lab inputs with unit conversion, the three layers, part search, detail panel, demo profiles, evidence page |
 | `web/data/organs/heart.json` | Heart model reused from our earlier project CardioAI (validated in 5 hospitals) |
 
@@ -98,3 +116,5 @@ Put these in `data/raw/` to rebuild:
 - three.js: MIT licence.
 - Leaflet 1.9.4: BSD-2-Clause (`web/lib/leaflet/`). Map data © OpenStreetMap contributors, ODbL; place search via Nominatim and the Overpass API.
 - Voice: the browser's Web Speech API (SpeechRecognition / speechSynthesis).
+- Fonts: Young Serif (Bryan Kirschen) and Atkinson Hyperlegible (Braille Institute), SIL Open Font License 1.1 (`web/assets/fonts/`).
+- Android: Jetpack Compose and CameraX (Apache-2.0), ML Kit on-device text recognition (Google), AndroidLiquidGlass by Kyant0 (Apache-2.0).

@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#F4F5F9">
 <title>Organa</title>
 <meta name="description" content="One lab report. Every body part. In 3D. A research prototype that maps routine lab values onto validated organ risk models, reference ranges and a 1,600-part 3D body.">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
@@ -22,15 +23,16 @@
     <button class="seg__btn" data-tab="evidence" aria-selected="false">Evidence</button>
     <button class="seg__btn" data-tab="about" aria-selected="false">About &amp; limits</button>
   </nav>
-  <button class="voice-btn" id="voice-open" type="button" aria-expanded="false" aria-controls="voice"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>Voice · भाषा</button>
-  <span class="nav__note">Research prototype · not a diagnosis</span>
+  <button class="voice-btn" id="voice-open" type="button" aria-expanded="false" aria-controls="voice"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>Voice, भाषा</button>
+  <span class="nav__note">Research prototype, not a diagnosis</span>
 </header>
 
 <!-- ========================= BODY VIEW ========================= -->
 <main id="view-body" class="view view--app">
   <aside class="col col--left" aria-label="Lab report">
     <section class="panel">
-      <h2 class="step"><b>1</b> Your report</h2>
+      <h2 class="step">Your report</h2>
+      <div class="rack" id="rack" aria-label="Your report by panel"></div>
       <p class="muted">Type values from a routine blood report. Leave blank what you don’t have; organs that need it show as “not assessed”.</p>
       <div class="row"><button class="chip chip--accent" id="import-open" type="button">Import report (PDF or text)</button><button class="chip" id="clear" type="button">Clear all</button></div>
       <p class="muted">Or try a demo (made-up values):</p>
@@ -62,26 +64,26 @@
       <button class="dock__btn" data-view="full" aria-pressed="false">Full body</button>
       <button class="dock__btn" data-view="back" aria-pressed="false">Back</button>
     </div>
-    <p class="stage__hint muted">Drag to rotate · scroll to zoom · right-drag to pan · click any part (<span id="part-count">1,600+</span>)</p>
+    <p class="stage__hint muted">Drag to rotate, scroll to zoom, right-drag to pan, click any part (<span id="part-count">1,600+</span>)</p>
     <p class="webgl-off muted" id="webgl-off" hidden>3D is unavailable on this device; all results are in the side panel.</p>
   </section>
 
   <aside class="col col--right" aria-label="Results">
     <section class="panel next">
-      <h2 class="step"><b>!</b> What to do next</h2>
+      <h2 class="step">What to do next</h2>
       <div id="next"></div>
     </section>
     <section class="panel">
-      <h2 class="step"><b>2</b> Biological age</h2>
+      <h2 class="step">Biological age</h2>
       <div id="bioage"></div>
     </section>
     <section class="panel">
-      <h2 class="step"><b>3</b> Your report, on the body</h2>
+      <h2 class="step">Your report, on the body</h2>
       <p class="muted">Every test you enter is compared with published adult reference ranges and lit up on the body part it reflects.</p>
       <div id="regions" class="regions"></div>
     </section>
     <section class="panel">
-      <h2 class="step"><b>4</b> AI risk models</h2>
+      <h2 class="step">AI risk models</h2>
       <p class="muted">Twelve models, each trained on its own public dataset and tested on people it never saw. Six were trained on about 51,000 US national-survey exams measured with FibroScan, DXA bone scans, spirometry, hearing tests and dental exams; others come from India, Iran, Europe, the US, Australia and Turkey, and the liver model was tested on a German cohort. The flag line is set to catch about 9 in 10 cases.</p>
       <div id="cards" class="cards"></div>
     </section>
@@ -208,7 +210,7 @@
   <div class="voice__log" id="voice-log" aria-live="polite"></div>
   <div class="voice__bar">
     <button class="mic" id="voice-mic" type="button" aria-pressed="false" aria-label="Hold a conversation: tap and speak"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg></button>
-    <form id="voice-form" class="voice__form"><input id="voice-text" type="text" autocomplete="off" placeholder="or type: sugar 140 · summary · doctor"><button class="chip" type="submit">Send</button></form>
+    <form id="voice-form" class="voice__form"><input id="voice-text" type="text" autocomplete="off" placeholder="or type: sugar 140, summary, doctor"><button class="chip" type="submit">Send</button></form>
   </div>
   <div class="row"><button class="chip" id="voice-summary" type="button">Read my summary aloud</button><button class="chip" id="voice-stop" type="button">Stop speaking</button></div>
   <p class="muted" id="voice-note"></p>

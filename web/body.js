@@ -4,7 +4,7 @@
 import * as THREE from './lib/three.module.js';
 import { OrbitControls } from './lib/OrbitControls.js';
 
-export const LEVEL_COLORS = { low: 0x30D158, mid: 0xFF9F0A, high: 0xFF375F, na: 0x8E8E98 };
+export const LEVEL_COLORS = { low: 0x4FB582, mid: 0xE9B53A, high: 0xE2607A, na: 0xA9B0C4 };
 // system -> look. order = draw order for transparency.
 export const SYSTEMS = {
   skeleton:     { label: 'Bones', color: 0xE9E1CF, opacity: 0.42, on: true },
@@ -74,7 +74,7 @@ export async function initBody({ host, labelsHost, reduced, onPick }) {
   const baseColor = p => { for (const [rx, c] of TINT) if (rx.test(p.name)) return c; return SYSTEMS[p.sys]?.color ?? 0x999999; };
   const skinMat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.FrontSide,
-    uniforms: { uColor: { value: new THREE.Color(0xBFD4FF) } },
+    uniforms: { uColor: { value: new THREE.Color(0x7E74B8) } },
     vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix*vec4(position,1.); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }',
     fragmentShader: 'varying vec3 vN; varying vec3 vV; uniform vec3 uColor; void main(){ float f = pow(1.0 - abs(dot(vN, vV)), 2.6); gl_FragColor = vec4(uColor, 0.035 + 0.42*f); }',
   });
@@ -117,7 +117,7 @@ export async function initBody({ host, labelsHost, reduced, onPick }) {
   const paint = p => {
     const m = sysMeshes[p.sys], attr = m.geometry.attributes.color, c = new THREE.Color();
     c.setHex(colorMap.get(p.id) ?? p.base, THREE.SRGBColorSpace);
-    if (highlight.has(p.id)) c.lerp(new THREE.Color(0x64D2FF), 0.55);
+    if (highlight.has(p.id)) c.lerp(new THREE.Color(0x7B6BD6), 0.55);
     for (let i = p.v0; i < p.v0 + p.vn; i++) attr.array.set([c.r, c.g, c.b], i * 3);
     attr.needsUpdate = true;
   };
