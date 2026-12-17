@@ -180,6 +180,9 @@ private fun Models(s: AppState) {
                 Text(if (m.ran) "90% interval ${(m.lo * 100).roundToInt()}–${(m.hi * 100).roundToInt()}%. Flag line ${(m.thr * 100).roundToInt()}%." +
                         (m.contrib.maxByOrNull { it.c }?.takeIf { it.c > 0.2 }?.let { " Pushed up most by ${it.label.lowercase()}." } ?: "")
                 else "Needs " + m.missing.joinToString(", ") { Data.test[it]?.label ?: it }, style = MaterialTheme.typography.bodySmall)
+                if (m.ran && m.conf != null) Text(when (m.conf) { "yes" -> "Likely: worth a follow-up"; "no" -> "Likely clear"; else -> "Can’t tell from these tests. See Which test next on Home." } +
+                        if (m.conf != "unsure") " (right for 9 in 10 people it never saw)" else "",
+                    style = MaterialTheme.typography.labelLarge, color = when (m.conf) { "yes" -> Ink.roseDeep; "no" -> Ink.mintDeep; else -> Ink.soft })
             }
         }
     }

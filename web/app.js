@@ -4,6 +4,7 @@ import { initBody, LEVEL_COLORS, SYSTEMS } from './body.js';
 import { liquidGlass } from './liquid-glass.js';
 import { REGIONS, TESTS, TEST, LAB_GROUPS, classify, eGFR, gfrStage, fib4, fib4Band, pce, pceBand, phenoAge, PHENO_INPUTS } from './labs.js';
 import { parseReport, pdfText } from './report-import.js';
+import { loadReader } from './reader.js';
 import { triage, renderCare, nextStepHTML, initCare, careShown, findNearby } from './care.js';
 import { initVoice } from './voice.js';
 
@@ -145,7 +146,7 @@ function scoreLinear(m, organ) {
   const z = v.reduce((s, a, i) => s + m.coef[i] * (a - m.mean[i]) / m.scale[i], m.intercept);
   const boot = m.boot.map(r => sigm(v.reduce((s, a, i) => s + r[i + 1] * (a - m.mean[i]) / m.scale[i], r[0])));
   const contrib = m.features.map((f, i) => ({ label: f.label, unit: f.unit, raw: x[f.key], c: m.coef[i] * (v[i] - m.mean[i]) / m.scale[i] }));
-  return { p: sigm(z), lo: q(boot, 0.05), hi: q(boot, 0.95), thr: m.threshold, contrib, imputed, unusual };
+  return { p: sigm(z), lo: q(boot, 0.05), hi: q(boot, 0.95), thr: m.threshold, contrib, imputed, unusual, conf: conformal(m, sigm(z)) };
 }
 function scoreHeart(m) {
   const age = val('age'), male = val('sex'), cp = val('cp'), sbp = val('sbp'), fg = cv('fglu');
@@ -159,6 +160,14 @@ function scoreHeart(m) {
   const contrib = labels.map((l, i) => ({ label: l, raw: v[i], c: m.coef[i] * (v[i] - m.mean[i]) / m.scale[i] }));
   return { p: sigm(z), lo: q(boot, 0.05), hi: q(boot, 0.95), thr: m.rule_out_threshold, contrib, imputed, unusual: [] };
 }
+// Split-conformal answer (evaluate.py): each "yes"/"no" is wrong at most 10% of the time, checked
+// separately for people with and without the condition; "unsure" when the data can't separate them.
+function conformal(m, p) {
+  const q = m.conformal?.q; if (!q) return null;
+  const yes = 1 - p <= q[1], no = p <= q[0];
+  return yes && !no ? 'yes' : no && !yes ? 'no' : 'unsure';
+}
+const CONF_TEXT = { yes: 'Likely: worth a follow-up', no: 'Likely clear', unsure: 'Can’t tell from these tests' };
 const levelOf = r => r.p >= Math.max(0.8, r.thr) ? 'high' : r.p >= r.thr ? 'mid' : 'low';
 const LEVEL_TEXT = { low: 'Below the flag line', mid: 'Flag: worth a follow-up', high: 'Flag: follow up soon' };
 const LAB_TEXT = { low: 'Within range', mid: 'Borderline', high: 'Outside range', na: 'No single range' };
@@ -187,6 +196,52 @@ function evaluate() {
   for (const o of ORGANS) if (!R[o].missing) bump(MODEL_REGION[o], levelOf(R[o]), { kind: 'model', o });
   for (const L of LAB) for (const r of regionsOfTest(L.t)) bump(r, L.level, { kind: 'lab', L });
   for (const s of Object.values(SCORES)) if (s && s.region) bump(s.region, s.level, { kind: 'score', s });
+}
+
+/* ------------------------------------------------------------ next best test */
+// Ranks lab panels by how many open questions (model flags, out-of-range results) each would settle.
+// The maths lives in nbt.js; it runs a moment after typing stops so the page stays responsive.
+const NBT_PROFILE = ['dm', 'smoke', 'htn', 'thx', 'weight', 'height', 'fracture', 'asthma', 'noise', 'guns'];
+let nbtTimer = null;
+function scheduleNextTest() { clearTimeout(nbtTimer); nbtTimer = setTimeout(renderNextTest, 350); }
+const sig = v => Math.abs(v) >= 100 ? Math.round(v) : Number(v.toPrecision(2));
+function questionName(q) {
+  const [kind, k] = q.split(':');
+  return kind === 'model' ? `${NAMES[k]} flag` : `${TEST[k]?.label || k} range`;
+}
+let nbtWorker = null, nbtId = 0;
+function renderNextTest() {
+  const box = $('#nbt'), panel = $('#nbt-panel'); if (!box) return;
+  if (!nbtWorker) {
+    nbtWorker = new Worker('nbt-worker.js', { type: 'module' });
+    nbtWorker.onmessage = e => { if (e.data.id === nbtId) showNextTest(e.data.r, e.data.error); };
+  }
+  const obs = { age: val('age'), bmi: bmiV(), waist: val('waist'), sbp: val('sbp'), dbp: val('dbp') };
+  for (const t of TESTS) { const v = cv(t.key); if (v != null) obs[t.key] = v; }
+  const P = { male: val('sex'), dbil: cv('dbil'), ...Object.fromEntries(NBT_PROFILE.map(k => [k, val(k)])) };
+  panel.hidden = false;
+  if (P.male == null || obs.age == null) return showNextTest(null);
+  box.setAttribute('aria-busy', 'true');
+  nbtWorker.postMessage({ id: ++nbtId, obs, P, organs: ORGANS.filter(o => o !== 'heart' && o !== 'pancreas') });
+}
+function showNextTest(r, error) {
+  const box = $('#nbt'); box.removeAttribute('aria-busy');
+  if (error) console.warn('next best test', error);
+  if (!r) { box.innerHTML = '<p class="muted">Enter age and sex, and Organa will suggest which test would tell you the most.</p>'; return; }
+  const top = r.ranked.filter(x => x.value >= 0.05).slice(0, 4);
+  const unit = k => { const t = TEST[k]; return t ? (t.units ? t.units[0][0] : t.unit) : ''; };
+  const guesses = Object.entries(r.estimates).filter(([k, e]) => e.pOff != null && e.pOff >= 0.25 && TEST[k]).sort((a, b) => b[1].pOff - a[1].pOff).slice(0, 4);
+  const maxV = Math.max(...top.map(x => x.value), 0.01);
+  box.innerHTML = !top.length
+    ? '<p class="muted">Your report already answers nearly everything Organa can ask. No further routine test would change much.</p>'
+    : `<p class="muted">Organa has about ${r.uncertainty.toFixed(1)} open questions about you. These tests would settle the most.</p>
+      <ol class="nbt">${top.map(x => `<li>
+        <div class="nbt__head"><b>${esc(x.partial ? x.tests.map(k => TEST[k]?.label || k).join(', ') : x.label)}</b><span>settles about ${x.value.toFixed(1)}</span></div>
+        <i class="nbt__bar" style="--w:${(100 * x.value / maxV).toFixed(0)}%"></i>
+        ${x.settles.length ? `<small>Mostly: ${esc(x.settles.map(questionName).join(', '))}</small>` : ''}</li>`).join('')}</ol>
+      ${guesses.length ? `<h4>Educated guesses, not measured</h4><ul class="labs">${guesses.map(([k, e]) => `<li><span class="dot" data-level="${e.pOff >= 0.5 ? 'high' : 'mid'}"></span>
+        <span>${esc(TEST[k].label)}: likely ${sig(e.lo)}–${sig(e.hi)} ${esc(unit(k))}</span><small>${Math.round(100 * e.pOff)}% chance it is outside range</small></li>`).join('')}</ul>` : ''}
+      <p class="muted">From a model of how 40 routine lab values move together in 54,000 adults (NHANES). See Evidence.</p>`;
 }
 
 /* ------------------------------------------------------------ tube rack */
@@ -235,6 +290,7 @@ function render() {
   CARE = triage({ LAB, SCORES, R, levelOf, NAMES, pct, cv, val });
   renderCare(CARE);
   $('#next').innerHTML = nextStepHTML(CARE);
+  scheduleNextTest();
   // filled-in counters on each input group
   GROUPS.forEach(g => { const n = g.fields.filter(f => val(f.key) != null).length, el = $(`[data-count="${g.id}"]`); if (el) el.textContent = n ? `${n} of ${g.fields.length} filled` : g.tag; });
 
@@ -251,7 +307,7 @@ function render() {
     const r = R[o], pressed = sel?.type === 'model' && sel.id === o;
     if (r.missing) return `<button class="ocard" data-o="${o}" data-level="na" aria-pressed="${pressed}"><h3>${NAMES[o]}</h3><span class="pct">—</span><span class="lvl">Not assessed: add ${esc(r.missing.map(k => NEED_LABEL[k] || k).join(', '))}</span></button>`;
     const l = levelOf(r);
-    return `<button class="ocard" data-o="${o}" data-level="${l}" aria-pressed="${pressed}"><h3>${NAMES[o]}</h3><span class="pct">${pct(r.p)}</span><span class="lvl">${LEVEL_TEXT[l]}</span><span class="rng">90% range ${pct(r.lo)}–${pct(r.hi)}</span></button>`;
+    return `<button class="ocard" data-o="${o}" data-level="${l}" aria-pressed="${pressed}"><h3>${NAMES[o]}</h3><span class="pct">${pct(r.p)}</span><span class="lvl">${LEVEL_TEXT[l]}</span><span class="rng">90% range ${pct(r.lo)}–${pct(r.hi)}</span>${r.conf ? `<span class="conf" data-conf="${r.conf}">${CONF_TEXT[r.conf]}</span>` : ''}</button>`;
   }).join('');
   $$('.ocard').forEach(b => b.addEventListener('click', () => choose({ type: 'model', id: b.dataset.o }, true)));
 
@@ -341,7 +397,8 @@ function modelDetail(o) {
   if (o === 'kidney' && val('fglu') != null) warn.push('The kidney dataset used random glucose; your fasting value is used in its place.');
   return `<h3>${NAMES[o]}: ${pct(r.p)}</h3>
     <p class="muted">${LEVEL_TEXT[levelOf(r)]} (line at ${pct(r.thr)}). 90% range ${pct(r.lo)}–${pct(r.hi)}.</p>
-    <p class="muted" style="margin-top:4px">What pushed the score, vs an average patient in the data:</p>
+    ${r.conf ? `<p class="note conf-note" data-conf="${r.conf}"><b>${CONF_TEXT[r.conf]}.</b> ${r.conf === 'unsure' ? 'Your values sit where people with and without this condition overlap. "Which test next?" shows what would settle it.' : `An answer like this was right for at least ${Math.round(100 * (1 - (m.conformal.alpha ?? 0.1)))}% of people the model never saw, both those with the condition and those without (conformal prediction).`}</p>` : ''}
+    <p class="muted" style="margin-top:4px">What pushed the score, vs an average patient in the data (exact Shapley values for this linear model):</p>
     <ul class="contrib">${items.map(c => { const w = Math.abs(c.c) / mx * 50, left = c.c >= 0 ? 50 : 50 - w;
       return `<li><span title="${esc(c.label)}">${esc(c.label)} <small>${esc(fmt(c))}</small></span><span class="track"><i style="left:${left}%;width:${w}%;background:${c.c >= 0 ? 'var(--high)' : 'var(--low)'}"></i></span><b>${c.c >= 0 ? '+' : '−'}${Math.abs(c.c).toFixed(2)}</b></li>`; }).join('')}</ul>
     ${warn.map(w => `<p class="note">${esc(w)}</p>`).join('')}${data}<p class="muted">${esc(evLine)}</p>${notes}${labs}`;
@@ -357,8 +414,71 @@ function choose(s, focus) {
   render();
 }
 
+/* ------------------------------------------------------------ evidence: next best test */
+const POLICY = [['nbt', 'Next best test', '#5B4BB7', ''], ['usual', 'Usual order', '#8C6A0C', ''], ['random', 'Random', '#8A8FAA', '5 4']];
+async function renderNextTestEvidence() {
+  const box = $('#nbt-chart'); if (!box) return;
+  let ev; try { ev = (await fetch('data/nbt.json').then(r => r.json())).evaluation; } catch { return; }
+  const C = ev.sequential.curves, n = ev.sequential.steps;
+  const W = 640, H = 260, L = 44, R = 120, T = 16, B = 40;
+  const all = POLICY.flatMap(([k]) => C[k]), lo = Math.floor(Math.min(...all) * 50) / 50, hi = 1;
+  const x = i => L + (W - L - R) * i / n, y = v => T + (H - T - B) * (hi - v) / (hi - lo);
+  const ticks = []; for (let v = lo; v <= hi + 1e-9; v += 0.02) ticks.push(+v.toFixed(2));
+  const lines = POLICY.map(([k, name, col, dash]) => {
+    const pts = C[k].map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+    return `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" ${dash ? `stroke-dasharray="${dash}"` : ''}/>`
+      + C[k].map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="${col}" stroke="#fff" stroke-width="2"/>`).join('');
+  }).join('');
+  // end labels, nudged apart so they never collide
+  const ends = POLICY.map(([k, name, col]) => ({ name, col, v: C[k][n], yy: y(C[k][n]) })).sort((a, b) => a.yy - b.yy);
+  for (let i = 1; i < ends.length; i++) ends[i].yy = Math.max(ends[i].yy, ends[i - 1].yy + 15);
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Share of final answers already right after each panel ordered, for three ways of choosing the next test">
+    ${ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#E2E4EE"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" class="ax">${Math.round(v * 100)}%</text>`).join('')}
+    ${Array.from({ length: n + 1 }, (_, i) => `<text x="${x(i)}" y="${H - B + 18}" text-anchor="middle" class="ax">${i}</text>`).join('')}
+    <text x="${(L + W - R) / 2}" y="${H - 4}" text-anchor="middle" class="ax">Panels ordered so far</text>
+    ${lines}
+    ${ends.map(e => `<line x1="${x(n) + 6}" x2="${x(n) + 12}" y1="${e.yy}" y2="${e.yy}" stroke="${e.col}" stroke-width="2"/><text x="${x(n) + 16}" y="${e.yy + 4}" class="lbl">${e.name}</text>`).join('')}
+    <g class="hov">${Array.from({ length: n + 1 }, (_, i) => `<rect x="${x(i) - (W - L - R) / n / 2}" y="${T}" width="${(W - L - R) / n}" height="${H - T - B}" fill="transparent" data-i="${i}"/>`).join('')}</g>
+    <line class="cross" y1="${T}" y2="${H - B}" stroke="#20233F" stroke-opacity=".25" visibility="hidden"/>
+  </svg><div class="tip" hidden></div>
+  <p class="muted">Held-out adults who had every core panel (n = ${ev.sequential.n}) start with only age, BMI, waist and blood pressure. After each panel, we count how many of their final answers (model flags and out-of-range results, from their real full workup) Organa already has right. The usual order is CBC, sugar, lipids, LFT, KFT, HbA1c.</p>`;
+  const svg = box.querySelector('svg'), tip = box.querySelector('.tip'), cross = box.querySelector('.cross');
+  svg.addEventListener('pointermove', e => {
+    const r = e.target.closest('[data-i]'); if (!r) return;
+    const i = +r.dataset.i; cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.setAttribute('visibility', 'visible');
+    tip.hidden = false;
+    tip.innerHTML = `<b>After ${i} panel${i === 1 ? '' : 's'}</b>` + POLICY.map(([k, name, col]) => `<span><i style="background:${col}"></i>${name}<b>${(C[k][i] * 100).toFixed(1)}%</b></span>`).join('');
+    const bx = svg.getBoundingClientRect(); tip.style.left = `${Math.min(bx.width - 190, (x(i) / W) * bx.width + 12)}px`;
+  });
+  svg.addEventListener('pointerleave', () => { tip.hidden = true; cross.setAttribute('visibility', 'hidden'); });
+  const rows = ev.tests.filter(t => t.mix_r2 != null);
+  const f = v => v == null ? '–' : v.toFixed(2);
+  $('#nbt-tbl').innerHTML = `<tr><th>Test hidden</th><th>R², predicted from the rest of the report</th><th>R², from age and sex only</th><th>80% interval held</th><th>AUROC, out of range</th><th>n</th></tr>` +
+    rows.map(t => `<tr><td>${esc(TEST[t.key]?.label || t.key)}</td><td>${f(t.mix_r2)}</td><td>${f(t.agesex_r2)}</td><td>${t.coverage80 == null ? '–' : Math.round(t.coverage80 * 100) + '%'}</td><td>${f(t.auroc)}</td><td>${t.n?.toLocaleString() ?? ''}</td></tr>`).join('');
+}
+
 /* ------------------------------------------------------------ evidence */
+async function renderModelEvidence() {
+  const f3 = v => v.toFixed(3), d3 = (r) => r ? `${f3(r.auroc)} <small>(${r.delta >= 0 ? '+' : '−'}${Math.abs(r.delta).toFixed(3)}; ${r.delta_ci[0].toFixed(3)} to ${r.delta_ci[1].toFixed(3)})</small>` : '–';
+  try {
+    const B = await fetch('data/benchmark.json').then(r => r.json());
+    $('#ev-bench').innerHTML = `<tr><th>Model</th><th>n</th><th>Logistic (shipped)</th><th>XGBoost</th><th>Neural net</th><th>Multi-task net</th></tr>` +
+      Object.values(B).map(o => `<tr><td>${esc(o.name)}</td><td>${o.n.toLocaleString()}</td><td><b>${f3(o.learners.logistic.auroc)}</b></td><td>${d3(o.learners.xgboost)}</td><td>${d3(o.learners.mlp)}</td><td>${d3(o.learners.multitask)}</td></tr>`).join('');
+  } catch { /* benchmark not built */ }
+  const pc = v => `${Math.round(v * 100)}%`;
+  $('#ev-conf').innerHTML = `<tr><th>Model</th><th>Right, people with it</th><th>Right, people without it</th><th>Answered yes or no</th><th>Can’t tell</th></tr>` +
+    ORGANS.filter(o => M[o].evaluation?.conformal).map(o => { const c = M[o].evaluation.conformal; return `<tr><td>${esc(NAMES[o])}</td><td>${pc(c.coverage_with)}</td><td>${pc(c.coverage_without)}</td><td>${pc(c.decided)}</td><td>${pc(1 - c.decided)}</td></tr>`; }).join('');
+  try {
+    const E = (await fetch('data/reader.json').then(r => r.json())).evaluation, rs = E.real_style;
+    $('#ev-reader').innerHTML = `<p class="muted">Which test does a printed name mean? A character n-gram model (logistic regression over 49 tests and “ignore this line”), trained on ${E.n_train.toLocaleString()} spellings with OCR-style damage, replaces the hand-written patterns. Scored on ${rs.n} lines written separately in other formats (method notes, chain abbreviations, OCR errors, look-alike lines that must be ignored):</p>
+      <div class="table-wrap"><table class="tbl"><tr><th>Reader</th><th>Lines right</th><th>Test lines read correctly</th><th>Look-alike lines ignored</th><th>Read as the wrong test</th></tr>
+      ${[['Hand-written patterns (before)', rs.regex], ['Learned reader (now)', rs.learned]].map(([n, r]) => `<tr><td>${n}</td><td>${pc(r.accuracy)}</td><td>${pc(r.tests_read)}</td><td>${pc(r.skips_ignored)}</td><td>${r.wrong_test}</td></tr>`).join('')}</table></div>
+      <p class="muted">Spellings never seen in training (whole names held out): ${pc(E.unseen_spelling_accuracy)}. ${esc(E.note || '')} First scored run: ${pc(E.first_run_real_style_accuracy)}.</p>`;
+  } catch { /* reader not built */ }
+}
+
 function renderEvidence() {
+  renderNextTestEvidence(); renderModelEvidence();
   $('#ev-cards').innerHTML = ['fattyliver', 'fibrosis', 'bones', 'lungs', 'hearing', 'gums', 'gallbladder', 'liver', 'kidney', 'pancreas', 'thyroid'].map(o => {
     const e = M[o].evaluation, op = e.operating_point;
     return `<section class="panel ev"><h2>${NAMES[o]}</h2><p class="muted">${esc(e.dataset)}. ${esc(e.population)}</p>
@@ -425,6 +545,7 @@ async function boot() {
   try {
     const js = await Promise.all(ORGANS.map(o => fetch(`data/organs/${o}.json`).then(r => { if (!r.ok) throw new Error(o); return r.json(); })));
     ORGANS.forEach((o, i) => { M[o] = js[i]; });
+    scheduleNextTest();
   } catch (e) { $('#summary').textContent = 'Model files not found: serve the web folder over http'; return; }
   buildInputs();
   $('#demos').innerHTML = DEMOS.map(([t], i) => `<button class="demo" data-i="${i}" aria-pressed="false">${esc(t)}</button>`).join('');
@@ -436,7 +557,8 @@ async function boot() {
   const dlg = $('#import');
   $('#import-open').addEventListener('click', () => { $('#import-msg').textContent = ''; dlg.showModal(); });
   $('#import-close').addEventListener('click', () => dlg.close());
-  const apply = text => {
+  const apply = async text => {
+    try { await loadReader(); } catch (e) { console.warn('learned reader unavailable, using patterns', e); }
     const { values, units } = parseReport(text, FIELDS);
     const keys = Object.keys(values).filter(k => FIELDS[k]);
     if (!keys.length) { $('#import-msg').textContent = 'No test values recognised. If this is a scanned PDF (a photo), type the values in instead.'; return; }

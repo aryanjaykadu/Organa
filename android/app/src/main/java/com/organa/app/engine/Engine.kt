@@ -21,6 +21,8 @@ data class Contribution(val label: String, val c: Double)
 data class ModelResult(
     val organ: String, val missing: List<String> = emptyList(), val p: Double = 0.0, val lo: Double = 0.0, val hi: Double = 0.0,
     val thr: Double = 0.5, val contrib: List<Contribution> = emptyList(), val imputed: List<String> = emptyList(),
+    /** split-conformal answer: "yes", "no" or "unsure" (null for models without calibration) */
+    val conf: String? = null,
 ) {
     val ran get() = missing.isEmpty()
     val level get() = if (p >= max(0.8, thr)) "high" else if (p >= thr) "mid" else "low"
@@ -170,7 +172,8 @@ object Engine {
         val p = sigm(z(m.intercept) { m.coef[it] })
         val boot = m.boot.map { row -> sigm(z(row[0]) { row[it + 1] }) }
         val contrib = labels.indices.map { Contribution(labels[it], m.coef[it] * (v[it] - m.mean[it]) / m.scale[it]) }
-        return ModelResult(organ, p = p, lo = quantile(boot, 0.05), hi = quantile(boot, 0.95), thr = m.threshold, contrib = contrib, imputed = imputed)
+        val conf = m.conformal?.let { q -> val yes = 1 - p <= q[1]; val no = p <= q[0]; if (yes && !no) "yes" else if (no && !yes) "no" else "unsure" }
+        return ModelResult(organ, p = p, lo = quantile(boot, 0.05), hi = quantile(boot, 0.95), thr = m.threshold, contrib = contrib, imputed = imputed, conf = conf)
     }
 
     // ---------------------------------------------------------------- evaluate everything

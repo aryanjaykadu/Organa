@@ -73,6 +73,10 @@
       <h2 class="step">What to do next</h2>
       <div id="next"></div>
     </section>
+    <section class="panel" id="nbt-panel" hidden>
+      <h2 class="step">Which test next?</h2>
+      <div id="nbt"></div>
+    </section>
     <section class="panel">
       <h2 class="step">Biological age</h2>
       <div id="bioage"></div>
@@ -125,6 +129,26 @@
     <h1>Does each model work? What we measured</h1>
     <p class="lede">Every number is <b>out-of-fold</b>: each patient was scored by a model that never saw them (5 repeats × 5-fold cross-validation, seed 42, bootstrap 95% CIs). Each model is compared with the single test a clinician would read first. Rerun with <code>python evaluate.py</code>.</p>
     <div id="ev-cards" class="ev-grid"></div>
+    <section class="panel">
+      <h2>Could a bigger model do better? We checked</h2>
+      <p class="muted">Every organ model was re-run against gradient-boosted trees (XGBoost), a neural network per organ, and one multi-task network that learns the six NHANES outcomes together from about 51,000 exams. Same five folds for all; the difference from logistic regression has a paired bootstrap 95% CI. None beat logistic regression by a margin that matters, and the flexible models lost on the small hospital datasets, so Organa keeps logistic regression: as accurate, and every score can be explained exactly.</p>
+      <div class="table-wrap"><table class="tbl" id="ev-bench"></table></div>
+    </section>
+    <section class="panel">
+      <h2>Yes, no, or can’t tell: conformal answers</h2>
+      <p class="muted">Each model also gives a yes, a no, or “can’t tell from these tests”. The cut-offs are set with split conformal prediction inside the training folds, separately for people with and without the condition, so each yes or no should be wrong at most 1 time in 10 for both groups. Measured on people the model never saw:</p>
+      <div class="table-wrap"><table class="tbl" id="ev-conf"></table></div>
+    </section>
+    <section class="panel">
+      <h2>Reading a report: a learned reader</h2>
+      <div id="ev-reader"></div>
+    </section>
+    <section class="panel" id="ev-nbt">
+      <h2>Next best test: does it pick the right test?</h2>
+      <p class="muted">A mixture of Gaussians learns how 39 routine lab values move together, from 54,426 adults in NHANES 2007–2023 (fitted with EM on incomplete records, one model per sex, 20% held out). For a partial report it predicts every missing value with an interval, and ranks the panels you could order by how many open questions each would settle.</p>
+      <div id="nbt-chart" class="nbt-chart"></div>
+      <div class="table-wrap"><table class="tbl" id="nbt-tbl"></table></div>
+    </section>
     <section class="panel">
       <h2>Heart: tested in hospitals it never saw</h2>
       <p class="muted">Trained on four hospitals, tested on the fifth, for each in turn (from our earlier project CardioAI).</p>

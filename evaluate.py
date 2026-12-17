@@ -72,6 +72,25 @@ class Model:
         return self.lr.predict_proba(Z)[:, 1]
 
 
+ALPHA = 0.10  # conformal: each answer is wrong at most 10% of the time, separately for people with and without the condition
+
+
+def conformal_q(y, p, alpha=ALPHA):
+    """Class-conditional (Mondrian) split-conformal thresholds from calibration predictions.
+    Score for a person with the condition: 1 - p; without: p."""
+    out = []
+    for c, s in ((0, p[y == 0]), (1, 1 - p[y == 1])):
+        n = len(s); lvl = min(1.0, np.ceil((n + 1) * (1 - alpha)) / n)
+        out.append(float(np.quantile(s, lvl, method="higher")))
+    return out  # [q0, q1]
+
+
+def conformal_set(p, q):
+    """'yes' (follow up), 'no' (clear) or 'unsure' (both answers still plausible at this confidence)."""
+    yes, no = (1 - p) <= q[1], p <= q[0]
+    return np.where(yes & ~no, "yes", np.where(no & ~yes, "no", "unsure"))
+
+
 def threshold_for(y, p, sens):
     pos = np.sort(p[y == 1]); k = int(np.floor((1 - sens) * len(pos)))
     return float(pos[k])
@@ -82,6 +101,7 @@ def evaluate_organ(key, repeats, folds, seed, B):
     X, y, base = LOADERS[key]()
     n = len(y)
     P = np.zeros((repeats, n)); flag = np.zeros((repeats, n), int); Cs = []
+    CS_ = np.empty((repeats, n), dtype=object)
     for r in range(repeats):
         for f, (tr, te) in enumerate(StratifiedKFold(folds, shuffle=True, random_state=seed + 1000 * r).split(X, y)):
             s = seed + 1000 * r + f
@@ -92,6 +112,8 @@ def evaluate_organ(key, repeats, folds, seed, B):
                 inner[ite] = Model(spec, s).fit(X.iloc[tr].iloc[itr], y[tr][itr]).predict(X.iloc[tr].iloc[ite])
             thr = threshold_for(y[tr], inner, TARGET_SENS)
             flag[r, te] = (P[r, te] >= thr).astype(int)
+            cs = conformal_set(P[r, te], conformal_q(y[tr], inner))
+            CS_[r, te] = cs
 
     b = np.nan_to_num(base, nan=np.nanmedian(base))
     rng = np.random.default_rng(seed)
@@ -121,6 +143,16 @@ def evaluate_organ(key, repeats, folds, seed, B):
         brier=float(np.mean([np.mean((row - y) ** 2) for row in P])), calibration_slope=slope,
         calibration_in_large=float(pm.mean() - y.mean()),
         operating_point=dict(target_sensitivity=TARGET_SENS, **opm), C_median=float(np.median(Cs)),
+    )
+    # conformal answers, scored on people the calibration never saw
+    hit = lambda cs, yy: (cs == "unsure") | ((cs == "yes") & (yy == 1)) | ((cs == "no") & (yy == 0))  # noqa: E731
+    res["conformal"] = dict(
+        alpha=ALPHA,
+        coverage=float(np.mean([hit(row, y).mean() for row in CS_])),
+        coverage_with=float(np.mean([hit(row[y == 1], y[y == 1]).mean() for row in CS_])),
+        coverage_without=float(np.mean([hit(row[y == 0], y[y == 0]).mean() for row in CS_])),
+        decided=float(np.mean([(row != "unsure").mean() for row in CS_])),
+        yes=float(np.mean([(row == "yes").mean() for row in CS_])), no=float(np.mean([(row == "no").mean() for row in CS_])),
     )
     notes = []
     if res["auroc"] > 0.97:
@@ -154,13 +186,14 @@ def export_organ(key, X, y, seed, res):
     for tr, te in StratifiedKFold(5, shuffle=True, random_state=seed).split(X, y):
         oof[te] = Model(spec, seed).fit(X.iloc[tr], y[tr]).predict(X.iloc[te])
     thr = threshold_for(y, oof, TARGET_SENS)
+    conf = dict(alpha=ALPHA, q=conformal_q(y, oof))
     feats = []
     for f in spec["features"]:
         col = X[f["key"]].dropna()
         feats.append({**f, "median": m.med[f["key"]], "p01": float(col.quantile(0.01)), "p99": float(col.quantile(0.99))})
     out = dict(key=key, name=spec["name"], features=feats, intercept=float(m.lr.intercept_[0]),
                coef=[float(c) for c in m.lr.coef_[0]], mean=m.mu.tolist(), scale=m.sd.tolist(), C=m.C, boot=boot,
-               threshold=thr, evaluation=res)
+               threshold=thr, conformal=conf, evaluation=res)
     # sanity: the browser formula reproduces sklearn
     zz = m.lr.intercept_[0] + Z @ m.lr.coef_[0]
     assert np.allclose(1 / (1 + np.exp(-zz)), m.predict(X), atol=1e-9)
@@ -197,7 +230,8 @@ def main():
         print(f"{key:9s} n={res['n']:4d} prev={res['prevalence']:.2f}  AUROC {res['auroc']:.3f} "
               f"({res['auroc_ci'][0]:.3f}-{res['auroc_ci'][1]:.3f})  baseline {res['baseline']['auroc']:.3f}  "
               f"delta {res['delta']['value']:+.3f} ({res['delta']['ci'][0]:+.3f},{res['delta']['ci'][1]:+.3f})  "
-              f"sens {res['operating_point']['sensitivity']:.2f} spec {res['operating_point']['specificity']:.2f}  slope {res['calibration_slope']:.2f}")
+              f"sens {res['operating_point']['sensitivity']:.2f} spec {res['operating_point']['specificity']:.2f}  slope {res['calibration_slope']:.2f}  "
+              f"conformal cover {res['conformal']['coverage']:.2f} (with {res['conformal']['coverage_with']:.2f}, without {res['conformal']['coverage_without']:.2f}) decided {res['conformal']['decided']:.2f}")
     prev_path = ROOT / "reports" / "results.json"
     if a.only and prev_path.exists():  # partial run: keep the other organs' results
         done = {r["organ"] for r in results}

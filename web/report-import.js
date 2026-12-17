@@ -1,6 +1,9 @@
 // Read a lab report (pasted text or a text-based PDF) into Organa's fields. Runs entirely in the
 // browser: nothing is uploaded. Scanned (image-only) PDFs have no text layer and are not read.
 
+import { readName, readerConfidence } from './reader.js';
+
+// Fallback when the learned reader (reader.js) is unsure.
 // field -> name patterns (checked in this order, so specific names come before general ones)
 const SYN = [
   ['dbil', /\b(direct|conjugated) bilirubin|bilirubin[ ,(-]*(direct|conjugated)/],
@@ -71,22 +74,40 @@ export function parseReport(text, FIELDS) {
   if (age && +age[1] > 0 && +age[1] < 110) found.age = +age[1];
   const sex = all.match(/\b(?:sex|gender)\s*[:/-]?\s*(male|female|m|f)\b/) || all.match(/\b\d{1,3}\s*(?:y|yrs?|years?)\s*[/,]\s*(male|female|m|f)\b/);
   if (sex) found.sex = sex[1][0] === 'm' ? '1' : '0';
+  const take = (key, rest) => {
+    const n = rest.match(NUM); if (!n) return false;
+    let v = parseFloat(n[1].replace(/[<>\s,]/g, ''));
+    const tail = rest.slice(n.index + n[0].length).trim();
+    if (!Number.isFinite(v)) return false;
+    // common Indian report conventions
+    if (key === 'plt') { if (v > 5000) v /= 1000; else if (/lakh/.test(tail) || (v < 10 && !/10\^?3|k\//.test(tail))) v *= 100; }
+    if (key === 'wbc' && v > 500) v /= 1000;
+    if (key === 'bun') { if (found.urea == null) found.urea = +(v * 2.14).toFixed(1); return true; }
+    found[key] = v; units[key] = unitIndex(FIELDS[key], tail);
+    return true;
+  };
+  const conf = readerConfidence();
   for (const raw of lines) {
     const line = raw.toLowerCase().trim();
     if (!line || line.length > 160) continue;
+    // learned reader: the name is everything before the first value ("(25-OH)", "(FBS)" are not values)
+    const blank = line.replace(/\([^)]*\)/g, m => ' '.repeat(m.length));
+    const NUMG = new RegExp(NUM.source, 'g'); let mm, r = null;
+    while ((mm = NUMG.exec(blank))) {
+      const name = line.slice(0, mm.index);
+      if ((name.match(/[a-z\u0900-\u097f]/g) || []).length < 2) continue; // "S.G.O.T." counts
+      if (/^(?:st|nd|rd|th)\b/.test(blank.slice(mm.index + mm[0].length))) continue; // "TSH 3rd Gen"
+      r = readName(name); if (r) r.rest = blank.slice(mm.index);
+      // safety rule: other ratios share 'creatinine ratio' with urine ACR, so ACR must say what it is
+      if (r && r.key === 'uacr' && !/alb|acr|micro/.test(name)) r = { key: 'skip', p: 1 };
+      break;
+    }
+    if (r && r.key !== 'skip' && r.p >= conf) { if (found[r.key] == null && (r.key !== 'bun' || found.urea == null)) take(r.key, r.rest); continue; }
+    if (r && r.key === 'skip' && r.p >= conf) continue;
     for (const [key, rx] of SYN) {
       const m = line.match(rx); if (!m) continue;
       if (key.startsWith('_') || found[key] != null) break;
-      const rest = line.slice(m.index + m[0].length).replace(/\([^)]*\)/g, ' '); // "(25-OH)", "(FBS)" are not values
-      const n = rest.match(NUM); if (!n) break;
-      let v = parseFloat(n[1].replace(/[<>\s,]/g, ''));
-      const tail = rest.slice(n.index + n[0].length).trim();
-      if (!Number.isFinite(v)) break;
-      // common Indian report conventions
-      if (key === 'plt') { if (v > 5000) v /= 1000; else if (/lakh/.test(tail) || (v < 10 && !/10\^?3|k\//.test(tail))) v *= 100; }
-      if (key === 'wbc' && v > 500) v /= 1000;
-      if (key === 'bun') { found.urea = +(v * 2.14).toFixed(1); break; }
-      found[key] = v; units[key] = unitIndex(FIELDS[key], tail);
+      take(key, line.slice(m.index + m[0].length).replace(/\([^)]*\)/g, ' '));
       break;
     }
   }

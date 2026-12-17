@@ -53,7 +53,23 @@ object ReportReader {
             var hit: Pair<String, Int>? = null
             // 1. names this person has taught the phone
             NAME_NUM.find(line)?.let { m -> aliases[normName(m.groupValues[1])]?.let { k -> hit = k to m.groups[1]!!.range.last + 1 } }
-            // 2. the shared name patterns
+            // 2. the learned reader: the name is everything before the first value
+            var learnedSkip = false
+            if (hit == null && LineReader.ready) {
+                val blank = line.replace(Regex("""\([^)]*\)""")) { " ".repeat(it.value.length) }
+                for (m in Data.num.findAll(blank)) {
+                    val name = line.substring(0, m.range.first)
+                    if (Regex("[a-z\\u0900-\\u097f]").findAll(name).count() < 2) continue // "S.G.O.T." counts
+                    if (Regex("^(?:st|nd|rd|th)\\b").containsMatchIn(blank.substring(m.range.last + 1))) continue // "TSH 3rd Gen"
+                    var r = LineReader.read(name)
+                    // other ratios share "creatinine ratio" with urine ACR, so ACR must say what it is
+                    if (r != null && r.first == "uacr" && !Regex("alb|acr|micro").containsMatchIn(name)) r = "skip" to 1.0
+                    if (r != null && r.second >= LineReader.confidence) { if (r.first == "skip") learnedSkip = true else hit = r.first to m.range.first }
+                    break
+                }
+            }
+            if (learnedSkip) continue
+            // 3. the shared name patterns, when the learned reader is unsure
             if (hit == null) for ((k, rx) in Data.syn) { val m = rx.find(line) ?: continue; hit = k to (m.range.last + 1); break }
             val h = hit
             if (h == null) {

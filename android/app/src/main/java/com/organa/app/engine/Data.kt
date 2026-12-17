@@ -25,6 +25,7 @@ data class OrganModel(
     val key: String, val name: String, val features: List<Feature>, val intercept: Double,
     val coef: DoubleArray, val mean: DoubleArray, val scale: DoubleArray, val boot: List<DoubleArray>,
     val threshold: Double, val medianSbp: Double, val evaluation: JSONObject?,
+    val conformal: DoubleArray? = null,
 )
 
 data class Lang(val code: String, val name: String, val en: String)
@@ -46,6 +47,10 @@ object Data {
     val ORGANS = listOf("heart", "liver", "fattyliver", "fibrosis", "kidney", "pancreas", "thyroid", "bones", "lungs", "gallbladder", "hearing", "gums")
 
     @Synchronized
+    /** a value written in a test's first (report) unit -> its canonical unit, as web cv() does */
+    fun canon(values: Map<String, Double>): Map<String, Double> =
+        values.mapValues { (k, v) -> v * (test[k]?.units?.firstOrNull()?.second ?: 1.0) }
+
     fun load(ctx: Context) {
         if (ready) return
         fun read(name: String) = ctx.assets.open(name).bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -116,6 +121,7 @@ object Data {
         return OrganModel(
             key, ev?.optString("name")?.ifEmpty { null } ?: o.optString("name", key), feats, o.getDouble("intercept"), da("coef"), da("mean"), da("scale"), boot,
             o.optD("threshold") ?: o.optD("rule_out_threshold") ?: 0.5, o.optJSONObject("medians")?.optDouble("sbp") ?: 130.0, ev,
+            o.optJSONObject("conformal")?.getJSONArray("q")?.let { q -> doubleArrayOf(q.getDouble(0), q.getDouble(1)) },
         )
     }
 }

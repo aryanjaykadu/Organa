@@ -5,7 +5,7 @@
   "folds": 5,
   "bootstrap": 1000,
   "target_sensitivity": 0.9,
-  "runtime_s": 26.2,
+  "runtime_s": 221.3,
   "sklearn": "1.9.1",
   "python": "3.14.7"
  },
@@ -59,6 +59,15 @@
     "missed_per_100": 7.272727272727272
    },
    "C_median": 0.1,
+   "conformal": {
+    "alpha": 0.1,
+    "coverage": 0.909090909090909,
+    "coverage_with": 0.9057692307692309,
+    "coverage_without": 0.9173652694610779,
+    "decided": 0.4847341337907375,
+    "yes": 0.346483704974271,
+    "no": 0.13825042881646654
+   },
    "notes": [
     "71% of this cohort had liver disease (a hospital sample), so probabilities run high for a general population."
    ],
@@ -130,6 +139,15 @@
     "missed_per_100": 5.35
    },
    "C_median": 3.1622776601683795,
+   "conformal": {
+    "alpha": 0.1,
+    "coverage": 0.9804999999999999,
+    "coverage_with": 0.9800000000000001,
+    "coverage_without": 0.9813333333333333,
+    "decided": 0.9339999999999999,
+    "yes": 0.58,
+    "no": 0.354
+   },
    "notes": [
     "Near-perfect separation in this dataset. Treat as an upper bound: real-world data will be messier.",
     "One hospital, many missing values, and clear-cut cases; the dataset is known to be easy to separate."
@@ -185,6 +203,15 @@
     "missed_per_100": 3.5416666666666665
    },
    "C_median": 0.31622776601683794,
+   "conformal": {
+    "alpha": 0.1,
+    "coverage": 0.90234375,
+    "coverage_with": 0.9089552238805971,
+    "coverage_without": 0.8987999999999999,
+    "decided": 0.6307291666666667,
+    "yes": 0.2427083333333333,
+    "no": 0.38802083333333337
+   },
    "notes": [
     "Women of one heritage group only, and the glucose input is a 2-hour OGTT value, not a fasting glucose."
    ],
@@ -239,6 +266,15 @@
     "missed_per_100": 0.752916224814422
    },
    "C_median": 3.1622776601683795,
+   "conformal": {
+    "alpha": 0.1,
+    "coverage": 0.9919406150583244,
+    "coverage_with": 0.993127147766323,
+    "coverage_without": 0.9918414248779086,
+    "decided": 0.911983032873807,
+    "yes": 0.07799575821845176,
+    "no": 0.8339872746553553
+   },
    "notes": [
     "Near-perfect separation in this dataset. Treat as an upper bound: real-world data will be messier.",
     "The label was assigned largely from TSH and T4, so a high score is expected and mainly shows the model reproduces lab-based diagnosis."
@@ -294,6 +330,15 @@
     "missed_per_100": 4.047547396930485
    },
    "C_median": 0.1,
+   "conformal": {
+    "alpha": 0.1,
+    "coverage": 0.9011886849232621,
+    "coverage_with": 0.9018847209515096,
+    "coverage_without": 0.9007026957966016,
+    "decided": 0.6587571471561842,
+    "yes": 0.278663857959675,
+    "no": 0.38009328919650914
+   },
    "notes": [
     "Outcome is liver fat measured by FibroScan, not biopsy; CAP \u2265 274 dB/m detects about 9 in 10 cases of any fatty liver (Eddowes 2019).",
     "US survey participants; no survey weights; fat thresholds may differ for South Asian adults."
@@ -349,6 +394,15 @@
     "missed_per_100": 1.107266435986159
    },
    "C_median": 0.1,
+   "conformal": {
+    "alpha": 0.1,
+    "coverage": 0.9003159319993983,
+    "coverage_with": 0.9014413177762526,
+    "coverage_without": 0.9001774098166765,
+    "decided": 0.5364525349781857,
+    "yes": 0.1434030389649466,
+    "no": 0.393049496013239
+   },
    "notes": [
     "Stiffness \u2265 8 kPa is a FibroScan cut-off for likely significant fibrosis, not a biopsy diagnosis.",
     "Part of the gain over FIB-4 comes from BMI and HbA1c: obesity and diabetes raise both true scarring risk and the stiffness reading itself.",
@@ -405,6 +459,15 @@
     "missed_per_100": 0.5810035515891084
    },
    "C_median": 0.31622776601683794,
+   "conformal": {
+    "alpha": 0.1,
+    "coverage": 0.9012476095073308,
+    "coverage_with": 0.9057187017001546,
+    "coverage_without": 0.900967679504548,
+    "decided": 0.6965121573627174,
+    "yes": 0.12936890993534286,
+    "no": 0.5671432474273745
+   },
    "notes": [
     "T-scores use the NHANES III young white-women reference for everyone, as recommended by ISCD; spine scans are not included.",
     "Weight and age carry most of the signal; blood tests add little. That is a finding, not a bug."
@@ -460,6 +523,15 @@
     "missed_per_100": 1.9120219945013748
    },
    "C_median": 0.1,
+   "conformal": {
+    "alpha": 0.1,
+    "coverage": 0.9005998500374908,
+    "coverage_with": 0.9008569545154911,
+    "coverage_without": 0.9005397070161912,
+    "decided": 0.5288927768057986,
+    "yes": 0.1585853536615846,
+    "no": 0.37030742314421394
+   },
    "notes": [
     "Pre-bronchodilator spirometry overestimates COPD compared with post-bronchodilator testing; a positive result means \u2018get spirometry\u2019, not \u2018you have COPD\u2019.",
     "Blood tests barely reflect the lungs; most of the signal is smoking, age and asthma history."
@@ -515,6 +587,15 @@
     "missed_per_100": 0.8652779489707877
    },
    "C_median": 0.31622776601683794,
+   "conformal": {
+    "alpha": 0.1,
+    "coverage": 0.899963022309873,
+    "coverage_with": 0.9033898305084745,
+    "coverage_without": 0.8996353814989873,
+    "decided": 0.6747688894367065,
+    "yes": 0.13435227412794282,
+    "no": 0.5404166153087637
+   },
    "notes": [
     "Outcome is a measured hearing test (pure-tone audiometry), not self-report.",
     "Most of the signal is age, sex and noise exposure; blood tests add little. A flag means \u2018get a hearing test\u2019."
@@ -570,6 +651,15 @@
     "missed_per_100": 4.656660412757974
    },
    "C_median": 0.1,
+   "conformal": {
+    "alpha": 0.1,
+    "coverage": 0.9009943714821764,
+    "coverage_with": 0.9009443439823187,
+    "coverage_without": 0.9010381840577161,
+    "decided": 0.45320825515947466,
+    "yes": 0.21879924953095684,
+    "no": 0.2344090056285178
+   },
    "notes": [
     "Outcome is a dentist\u2019s full-mouth exam measuring gum pockets and attachment loss (CDC/AAP case definition).",
     "Income and dental care strongly affect gum disease but are not on a lab report, so they are not used."
@@ -625,6 +715,15 @@
     "missed_per_100": 5.015673981191222
    },
    "C_median": 0.31622776601683794,
+   "conformal": {
+    "alpha": 0.1,
+    "coverage": 0.9159874608150471,
+    "coverage_with": 0.9139240506329113,
+    "coverage_without": 0.9180124223602485,
+    "decided": 0.6244514106583072,
+    "yes": 0.3366771159874608,
+    "no": 0.28777429467084636
+   },
    "notes": [
     "Case-control sample (half with gallstones), so probabilities run high for a general population.",
     "Small single-hospital dataset from Turkey; treat as a pointer to get an ultrasound, not a finding.",

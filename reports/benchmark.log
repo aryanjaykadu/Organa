@@ -1,0 +1,28 @@
+liver       logistic 0.753  xgboost 0.732  mlp 0.733 8s
+kidney      logistic 0.992  xgboost 0.992  mlp 0.989 10s
+pancreas    logistic 0.832  xgboost 0.831  mlp 0.826 12s
+thyroid     logistic 0.992  xgboost 0.997  mlp 0.988 17s
+fattyliver  logistic 0.843  xgboost 0.846  mlp 0.844 24s
+fibrosis    logistic 0.800  xgboost 0.809  mlp 0.803 33s
+bones       logistic 0.863  xgboost 0.858  mlp 0.850 39s
+lungs       logistic 0.777  xgboost 0.779  mlp 0.775 43s
+hearing     logistic 0.834  xgboost 0.824  mlp 0.818 47s
+gums        logistic 0.738  xgboost 0.739  mlp 0.740 53s
+gallbladder logistic 0.841  xgboost 0.812  mlp 0.790 55s
+multitask fold 0 59s
+multitask fold 1 65s
+multitask fold 2 69s
+multitask fold 3 74s
+multitask fold 4 79s
+liver {'logistic': (0.753, []), 'xgboost': (0.732, [-0.046, 0.005]), 'mlp': (0.733, [-0.043, 0.001])}
+kidney {'logistic': (0.992, []), 'xgboost': (0.992, [-0.005, 0.004]), 'mlp': (0.989, [-0.012, 0.004])}
+pancreas {'logistic': (0.832, []), 'xgboost': (0.831, [-0.016, 0.013]), 'mlp': (0.826, [-0.018, 0.005])}
+thyroid {'logistic': (0.992, []), 'xgboost': (0.997, [0.0, 0.013]), 'mlp': (0.988, [-0.008, 0.0])}
+fattyliver {'logistic': (0.843, []), 'xgboost': (0.846, [0.001, 0.004]), 'mlp': (0.844, [-0.001, 0.002]), 'multitask': (0.844, [-0.001, 0.002])}
+fibrosis {'logistic': (0.8, []), 'xgboost': (0.809, [0.002, 0.014]), 'mlp': (0.803, [-0.003, 0.009]), 'multitask': (0.807, [0.001, 0.012])}
+bones {'logistic': (0.863, []), 'xgboost': (0.858, [-0.01, -0.001]), 'mlp': (0.85, [-0.02, -0.008]), 'multitask': (0.858, [-0.009, -0.001])}
+lungs {'logistic': (0.777, []), 'xgboost': (0.779, [-0.003, 0.007]), 'mlp': (0.775, [-0.006, 0.002]), 'multitask': (0.777, [-0.003, 0.003])}
+hearing {'logistic': (0.834, []), 'xgboost': (0.824, [-0.015, -0.006]), 'mlp': (0.818, [-0.023, -0.01]), 'multitask': (0.832, [-0.006, 0.0])}
+gums {'logistic': (0.738, []), 'xgboost': (0.739, [-0.002, 0.003]), 'mlp': (0.74, [-0.0, 0.005]), 'multitask': (0.741, [0.0, 0.005])}
+gallbladder {'logistic': (0.841, []), 'xgboost': (0.812, [-0.06, -0.003]), 'mlp': (0.79, [-0.089, -0.02])}
+done 112s

@@ -1,5 +1,7 @@
 package com.organa.app.ui
 
+import kotlin.math.roundToInt
+import com.organa.app.engine.fmt
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -49,6 +51,7 @@ fun HomeScreen(s: AppState) {
                 OutlinedButton(onClick = { s.tab = Tab.Talk }, modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(18.dp)) { Text("Say the values") }
             }
             if (!s.report.isEmpty) TriageCard(s) { s.tab = Tab.Care }
+            if (!s.report.isEmpty) NextTestCard(s)
             if (s.report.isEmpty || s.report.values.size < 6) Samples(s)
             Text("A research prototype, not a diagnosis. Your values stay on this phone.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
         }
@@ -129,6 +132,46 @@ private fun Samples(s: AppState) {
             Data.demos.forEachIndexed { i, (name, _) ->
                 Box(Modifier.clip(RoundedCornerShape(14.dp)).background(Ink.paper).clickable { s.loadDemo(i); s.tab = Tab.Report }.padding(horizontal = 14.dp, vertical = 10.dp)) {
                     Text(name, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+fun NextTestCard(s: AppState) {
+    val r = s.next
+    Column(Modifier.fillMaxWidth().card().padding(18.dp)) {
+        Text("Which test next?", style = MaterialTheme.typography.titleMedium)
+        when {
+            r == null -> Text(if (s.nextBusy) "Working it out…" else "Add your age and sex, and Organa will suggest which test would tell you the most.", style = MaterialTheme.typography.bodySmall)
+            r.ranked.none { it.value >= 0.05 } -> Text("Your report already answers nearly everything Organa can ask.", style = MaterialTheme.typography.bodySmall)
+            else -> {
+                Text("About ${"%.1f".format(r.uncertainty)} open questions left. These would settle the most.", style = MaterialTheme.typography.bodySmall)
+                val top = r.ranked.filter { it.value >= 0.05 }.take(3); val mx = top.maxOf { it.value }
+                top.forEach { p ->
+                    Spacer(Modifier.height(10.dp))
+                    val name = if (p.partial) p.tests.joinToString(", ") { Data.test[it]?.label ?: it } else p.label
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Text("settles ${"%.1f".format(p.value)}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(8.dp).background(Ink.paper, RoundedCornerShape(4.dp))) {
+                        Box(Modifier.fillMaxWidth((p.value / mx).toFloat()).height(8.dp).background(Ink.lavenderDeep, RoundedCornerShape(4.dp)))
+                    }
+                    if (p.settles.isNotEmpty()) Text("Mostly: " + p.settles.joinToString(", ") { q ->
+                        val (kind, k) = q.split(":"); if (kind == "model") "${Data.models[k]?.name ?: k} flag" else "${Data.test[k]?.label ?: k} range"
+                    }, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 3.dp))
+                }
+                val guesses = r.estimates.filter { (k, e) -> (e.pOff ?: 0.0) >= 0.25 && Data.test[k] != null }.entries.sortedByDescending { it.value.pOff }.take(3)
+                if (guesses.isNotEmpty()) {
+                    Spacer(Modifier.height(14.dp))
+                    Text("Educated guesses, not measured", style = MaterialTheme.typography.titleSmall)
+                    guesses.forEach { (k, e) ->
+                        val t = Data.test.getValue(k)
+                        Text("${t.label}: likely ${fmt(e.lo)}–${fmt(e.hi)} ${t.unit}, ${((e.pOff ?: 0.0) * 100).roundToInt()}% chance outside range", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 3.dp))
+                    }
                 }
             }
         }

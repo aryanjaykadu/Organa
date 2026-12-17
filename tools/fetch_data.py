@@ -29,6 +29,22 @@ NHANES = {
     "I": ["AUX", "AUQ", "DEMO", "BIOPRO", "BMX", "SMQ", "DIQ", "GHB", "CBC"],
     "J": ["DXXFEM", "DEMO", "BIOPRO", "BMX", "VID", "SMQ", "OSQ", "MCQ", "GHB", "CBC", "HSCRP"],
 }
+# Next-best-test model: how ~40 routine lab values move together. Pools every adult in these
+# cycles; panels missing from a cycle are simply treated as missing (EM handles it).
+PANEL_EXTRA = {
+    "P": ["FERTIN", "ALB_CR"],
+    "L": ["ALB_CR", "FERTIN", "HSCRP", "BPXO", "TCHOL", "SMQ"],
+    "J": ["ALB_CR", "FERTIN", "BPX", "HDL", "TCHOL", "DIQ"],
+    "I": ["HDL", "TCHOL", "BPX", "ALB_CR", "FERTIN"],
+    "H": ["HDL", "TCHOL", "BPX", "ALB_CR"],
+    "G": ["HDL", "TCHOL", "BPX", "ALB_CR", "THYROD"],
+    "F": ["HDL", "TCHOL", "BPX", "ALB_CR", "THYROD", "FERTIN"],
+    "E": ["HDL", "TCHOL", "BPX", "ALB_CR", "THYROD", "FERTIN", "GHB", "DIQ"],
+}
+for _c in PANEL_EXTRA:  # fasting subsample: fasting glucose, fasting triglycerides and LDL
+    PANEL_EXTRA[_c] = PANEL_EXTRA[_c] + ["GLU", "TRIGLY"]
+for _c, _n in PANEL_EXTRA.items():
+    NHANES[_c] = NHANES[_c] + [n for n in _n if n not in NHANES[_c]]
 
 UCI = {  # folder: (url, why)
     "hcv": ("https://archive.ics.uci.edu/static/public/571/hcv+data.zip", "Germany: liver blood tests, donors vs hepatitis/fibrosis/cirrhosis"),

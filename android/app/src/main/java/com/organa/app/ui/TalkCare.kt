@@ -68,10 +68,13 @@ fun TalkScreen(s: AppState) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(s.chat) { m ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.fromMe) Arrangement.End else Arrangement.Start) {
-                    Text(m.text, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
-                        modifier = Modifier.widthIn(max = 300.dp).background(if (m.fromMe) Ink.lavender else Ink.card, RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 10.dp))
+                    Column(Modifier.widthIn(max = 300.dp).background(if (m.fromMe) Ink.lavender else Ink.card, RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Text(m.text, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content))
+                        if (m.byModel) Text("Worded by the on-device language model from your report; numbers checked.", style = MaterialTheme.typography.labelSmall, color = Ink.soft, modifier = Modifier.padding(top = 4.dp))
+                    }
                 }
             }
+            if (s.thinking) item { Text("Thinking on this phone…", style = MaterialTheme.typography.bodyLarge, color = Ink.soft) }
             if (s.listener.listening) item { Text(s.listener.partial.ifEmpty { "Listening…" }, style = MaterialTheme.typography.bodyLarge, color = Ink.soft) }
         }
         s.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.roseDeep, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) }
@@ -134,6 +137,16 @@ private fun LanguagePacks(s: AppState, close: () -> Unit) {
                     }
                 }
                 OutlinedButton(onClick = { installVoiceData(ctx) }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Install voices") }
+                Spacer(Modifier.height(14.dp))
+                Text("Chat model (optional)", style = MaterialTheme.typography.titleSmall)
+                Text("Lets Organa answer free questions about your report, in your language, with no internet. It only sees your results, and an answer that mentions a number not in your report is thrown away. Download a MediaPipe .task model yourself (for example Gemma 3 1B int4, about 550 MB, from Kaggle or Hugging Face after accepting its licence), then pick the file here.",
+                    style = MaterialTheme.typography.bodySmall)
+                val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) s.importPack(uri) }
+                s.packBusy?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.soft, modifier = Modifier.padding(top = 4.dp)) }
+                if (s.chatPack) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                    Text("Installed (${com.organa.app.engine.ChatPack.sizeMb(ctx)} MB)", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { s.removePack() }) { Text("Remove") }
+                } else OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, enabled = s.packBusy?.startsWith("Copying") != true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Choose model file") }
             }
         })
 }

@@ -15,7 +15,7 @@ mkdirSync(join(OUT, 'organs'), { recursive: true });
 const TMP = join(tmpdir(), 'organa-export-' + process.pid);
 mkdirSync(TMP, { recursive: true });
 async function load(file, extra = '') {
-  for (const f of ['i18n.js', 'labs.js']) copyFileSync(join(WEB, f), join(TMP, f));
+  for (const f of ['i18n.js', 'labs.js', 'reader.js']) copyFileSync(join(WEB, f), join(TMP, f));
   const p = join(TMP, 'x_' + file);
   writeFileSync(p, readFileSync(join(WEB, file), 'utf8') + '\n' + extra);
   return import(pathToFileURL(p).href);
@@ -56,3 +56,6 @@ write('demos.json', new Function(demoSrc.replace('const DEMOS =', 'return'))());
 for (const f of readdirSync(join(WEB, 'data', 'organs'))) copyFileSync(join(WEB, 'data', 'organs', f), join(OUT, 'organs', f));
 console.log('copied organ models');
 rmSync(TMP, { recursive: true, force: true });
+// learned models for the phone (built by tools/train_nbt.py and tools/train_reader.py)
+for (const f of ['nbt.json', 'reader.json']) copyFileSync(join(WEB, 'data', f), join(OUT, f));
+console.log('copied nbt.json, reader.json');

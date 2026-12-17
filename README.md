@@ -55,8 +55,19 @@ python tools/fetch_data.py   # downloads every NHANES cycle and UCI dataset used
 python evaluate.py           # trains + evaluates 11 organ models, writes web/data/organs/*.json and reports/
 python tools/validate_scores.py  # checks PCE and PhenoAge against published values / NHANES
 python tools/build_body.py   # BodyParts3D OBJ -> web/assets/body/parts.bin + parts.json (1,648 parts, 5.4 MB)
+python tools/train_nbt.py 8 400   # next-best-test mixture model + sequential simulation (~35 min)
+python tools/benchmark.py    # logistic vs XGBoost vs neural nets vs multi-task net (needs torch, xgboost)
+python tools/train_reader.py # learned report-line reader
+node tools/export_mobile_assets.mjs  # copies models and tables into the Android app
 ```
 Both need the raw downloads in `data/raw/` (see Data below). The BodyParts3D zip is 137 MB, so git ignores it.
+
+## The machine learning
+- **Which test next?** A mixture of 8 Gaussians per sex, fitted by EM on incomplete rows, learns how 39 routine lab values move together in 54,426 NHANES adults. For a partial report it predicts every missing value with an interval (80% intervals hold 79–84% of the time on held-out adults) and ranks the panels you could order by expected value of information: how many open questions each would settle. In a simulation on 400 held-out adults, ordering by Organa's suggestion got more final answers right at every step than the usual CBC, sugar, lipids order (95.3% vs 94.1% after three panels) and far more than random. `src/gmm.py`, `src/nbt.py`, `web/nbt.js` (runs in a Web Worker), `NextTest.kt`.
+- **Conformal answers.** Each organ model also gives yes, no, or "can't tell from these tests", using class-conditional split conformal prediction (alpha 0.10). On people it never saw, each yes and no was right at least 90% of the time for both those with and without the condition.
+- **Bigger models, checked.** `tools/benchmark.py` re-runs every model against XGBoost, a per-organ neural net and a multi-task net on the same folds with paired bootstrap CIs. None beat logistic regression by a margin that matters, so logistic regression stays, and its contributions are exact Shapley values.
+- **Learned report reader.** A character n-gram logistic regression (49 tests plus "ignore this line", int8 weights) reads report line names. On held-out real-style lines it gets 98% right against 79% for the hand-written patterns, and the patterns remain as the fallback when it is unsure. `web/reader.js`, `LineReader.kt`.
+- **Optional chat model (Android).** Import a MediaPipe `.task` model (for example Gemma 3 1B int4) under Talk, Language packs. It answers free questions using only this person's results, and an answer that mentions a number not in the report is discarded. Not bundled; the model's licence must be accepted by the user.
 
 ## What's inside
 | Path | What it is |
