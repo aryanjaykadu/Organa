@@ -13,15 +13,22 @@ import java.util.zip.ZipInputStream
 /**
  * Organa's own speech-to-text, fully on the phone: Meta's Omnilingual ASR (300M, int8, Apache-2.0), run by
  * sherpa-onnx. One model covers all 12 Indian languages Organa speaks, with no Google service and no internet.
- * The model is an add-on file (organa-speech-omnilingual.zip, about 350 MB) so the app itself stays small.
+ * The model is built into the APK (assets/asr, stored uncompressed), so listening works straight after install.
+ * A build made without it can still take the add-on file (organa-speech-omnilingual.zip) through Language packs.
  */
 object SpeechPack {
     private fun dir(ctx: Context) = File(ctx.filesDir, "asr").also { it.mkdirs() }
     private fun model(ctx: Context) = File(dir(ctx), "model.int8.onnx")
     private fun tokens(ctx: Context) = File(dir(ctx), "tokens.txt")
 
-    fun installed(ctx: Context) = model(ctx).length() > 50_000_000 && tokens(ctx).length() > 1000
-    fun sizeMb(ctx: Context) = (model(ctx).length() + tokens(ctx).length()) / 1_048_576
+    @Volatile private var inApk: Boolean? = null
+    /** True when this APK carries the model itself. */
+    fun bundled(ctx: Context): Boolean = inApk ?: runCatching { ctx.assets.list("asr")?.let { "model.int8.onnx" in it && "tokens.txt" in it } == true }
+        .getOrDefault(false).also { inApk = it }
+    private fun imported(ctx: Context) = model(ctx).length() > 50_000_000 && tokens(ctx).length() > 1000
+    fun installed(ctx: Context) = bundled(ctx) || imported(ctx)
+    fun sizeMb(ctx: Context) = if (bundled(ctx)) runCatching { ctx.assets.openFd("asr/model.int8.onnx").use { it.length / 1_048_576 } }.getOrDefault(350L)
+        else (model(ctx).length() + tokens(ctx).length()) / 1_048_576
 
     /** Copy the chosen zip (or a bare model.int8.onnx / tokens.txt) into app storage. Slow: call off the main thread. */
     fun import(ctx: Context, uri: Uri) {
@@ -55,15 +62,16 @@ object SpeechPack {
     @Synchronized fun load(ctx: Context): OfflineRecognizer? {
         rec?.let { return it }
         if (!installed(ctx)) return null
+        val asset = bundled(ctx)
         val cfg = OfflineRecognizerConfig(
             featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
             modelConfig = OfflineModelConfig(
-                omnilingual = OfflineOmnilingualAsrCtcModelConfig(model = model(ctx).absolutePath),
-                tokens = tokens(ctx).absolutePath,
+                omnilingual = OfflineOmnilingualAsrCtcModelConfig(model = if (asset) "asr/model.int8.onnx" else model(ctx).absolutePath),
+                tokens = if (asset) "asr/tokens.txt" else tokens(ctx).absolutePath,
                 numThreads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4),
             ),
         )
-        return runCatching { OfflineRecognizer(null, cfg) }.getOrNull().also { rec = it }
+        return runCatching { OfflineRecognizer(if (asset) ctx.assets else null, cfg) }.getOrNull().also { rec = it }
     }
 
     @Synchronized private fun release() { rec?.release(); rec = null }

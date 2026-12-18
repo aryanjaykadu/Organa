@@ -8,7 +8,20 @@ plugins {
 // Release key lives in android/keystore/ (git-ignored). Without it, release builds fall back to debug signing.
 val keyProps = Properties().apply { rootProject.file("keystore/keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
 
+// Organa's speech model (Meta Omnilingual ASR 300M int8, ~350 MB) is built into the APK so voice works with no setup.
+// It is too big for git: the build unpacks it from organa-speech-omnilingual.zip (next to the repo, or -Porgana.speechZip=...).
+val speechZip = (findProperty("organa.speechZip") as String?)?.let { file(it) } ?: rootProject.file("../../Organa_AI_Model/organa-speech-omnilingual.zip")
+val speechAssets = layout.buildDirectory.dir("generated/speechAssets").get().asFile
+val unpackSpeech = tasks.register<Copy>("unpackSpeech") {
+    if (speechZip.exists()) from(zipTree(speechZip)) { include("model.int8.onnx", "tokens.txt"); into("asr") }
+    into(speechAssets)
+}
+tasks.named("preBuild") { dependsOn(unpackSpeech) }
+
 android {
+    sourceSets.getByName("main").assets.srcDir(speechAssets)
+    // the model is read straight from the APK, so it must not be compressed
+    androidResources { noCompress += listOf("onnx") }
     // the speech engine's native libraries are stored compressed: the APK is ~40 MB smaller (Android unpacks them once on install)
     packaging { jniLibs { useLegacyPackaging = true } }
     namespace = "com.organa.app"

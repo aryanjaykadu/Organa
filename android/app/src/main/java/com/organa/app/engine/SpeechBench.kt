@@ -52,7 +52,8 @@ object SpeechBench {
         // the model, pushed by adb next to the bench files, is copied in as if the person had added it
         val ext = File(ctx.getExternalFilesDir(null), "asr").apply { mkdirs() }
         val zip = File(ext, "organa-speech-omnilingual.zip")
-        if (zip.exists()) {   // the same path the "Add speech model" button takes
+        Log.i(TAG, "bundled=${SpeechPack.bundled(ctx)}")
+        if (!SpeechPack.bundled(ctx) && zip.exists()) {   // the same path the "Add speech model" button takes
             val t = System.currentTimeMillis()
             val r = runCatching { SpeechPack.import(ctx, android.net.Uri.fromFile(zip)) }
             Log.i(TAG, "import ${r.exceptionOrNull()?.message ?: "ok"} ${System.currentTimeMillis() - t} ms")

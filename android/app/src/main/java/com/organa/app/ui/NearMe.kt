@@ -32,6 +32,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.text.drawText
 import androidx.core.content.ContextCompat
 import com.organa.app.engine.Care
 import com.organa.app.engine.Near
@@ -40,7 +44,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.cos
-import kotlin.math.ln
 import kotlin.math.sin
 
 private fun hasLocation(ctx: Context) =
@@ -50,8 +53,11 @@ private fun hasLocation(ctx: Context) =
 fun directions(ctx: Context, n: Near) {
     val p = n.place
     val uri = "geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(${Uri.encode(p.name)})"
-    try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    catch (_: Exception) { }
+    try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (_: Exception) {}
+    // no map app: any browser can show the route (the browser goes online, Organa itself never does)
+    val web = "https://www.openstreetmap.org/directions?to=${p.lat}%2C${p.lon}#map=16/${p.lat}/${p.lon}"
+    try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(web)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    catch (_: Exception) { android.widget.Toast.makeText(ctx, "No map app on this phone. ${p.name}: ${"%.5f, %.5f".format(p.lat, p.lon)}", android.widget.Toast.LENGTH_LONG).show() }
 }
 
 private fun dir(b: Double) = listOf("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")[(((b + 22.5) % 360) / 45).toInt()]
@@ -76,23 +82,33 @@ fun NearMe(s: AppState) {
         }.distinct()
     }
     var need by remember(needs) { mutableStateOf(needs.first()) }
+    LaunchedEffect(s.nearNeed) { s.nearNeed?.let { k -> if (k in needs) need = k; s.nearNeed = null } }
     var found by remember { mutableStateOf<List<Near>?>(null) }
+    var around by remember { mutableStateOf<List<com.organa.app.engine.Place>>(emptyList()) }
+    var picked by remember { mutableStateOf<Int?>(null) }
+    var cityQ by remember { mutableStateOf("") }
+    var cityHits by remember { mutableStateOf<List<Pair<String, Pair<Double, Double>>>>(emptyList()) }
+    var cityOpen by remember { mutableStateOf(false) }
 
     fun refresh() {
         val loc = s.here ?: return
-        scope.launch { found = withContext(Dispatchers.Default) { Places.nearest(ctx, loc.latitude, loc.longitude, need) } }
+        scope.launch {
+            found = withContext(Dispatchers.Default) { Places.nearest(ctx, loc.latitude, loc.longitude, need) }
+            around = withContext(Dispatchers.Default) { Places.around(ctx, loc.latitude, loc.longitude) }
+            picked = null
+        }
     }
     fun locate() {
         s.locating = true; s.locNote = null
         scope.launch {
             val l = withContext(Dispatchers.IO) { runCatching { Places.locate(ctx) }.getOrNull() }
             s.locating = false
-            if (l == null) s.locNote = "Could not get your position. Turn on Location in quick settings and step near a window, then try again."
+            if (l == null) { s.locNote = "Could not get your position. Turn on Location in quick settings and step near a window, or type your city below."; cityOpen = true }
             else { s.here = l; haptic.success(); refresh() }
         }
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-        if (r.values.any { it }) locate() else s.locNote = "Location permission is off. You can still call 108 or search in your map app."
+        if (r.values.any { it }) locate() else { s.locNote = "Location permission is off. Type your city below instead."; cityOpen = true }
     }
     LaunchedEffect(need, s.here) { refresh() }
     LaunchedEffect(Unit) { if (s.here == null && hasLocation(ctx)) locate() }
@@ -101,10 +117,25 @@ fun NearMe(s: AppState) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Near you", style = MaterialTheme.typography.headlineSmall)
-                Text(s.here?.let { "Located to about ${it.accuracy.toInt().coerceAtLeast(5)} m. Works offline." } ?: "Uses your phone's GPS. Works with no internet.",
+                Text(s.here?.let { if (it.provider == "manual") "Around ${s.hereName ?: "the place you chose"}. Works offline." else "Located to about ${it.accuracy.toInt().coerceAtLeast(5)} m. Works offline." } ?: "Uses your phone's GPS. Works with no internet.",
                     style = MaterialTheme.typography.bodySmall)
             }
-            if (s.here != null) TextButton(onClick = { haptic.tick(); locate() }) { Text("Refresh") }
+            TextButton(onClick = { haptic.tick(); cityOpen = !cityOpen }) { Text("City") }
+            if (s.here != null) TextButton(onClick = { haptic.tick(); locate() }) { Text("GPS") }
+        }
+        if (cityOpen) {
+            val focus = androidx.compose.ui.platform.LocalFocusManager.current
+            fun choose(name: String, ll: Pair<Double, Double>) {
+                haptic.tick(); focus.clearFocus(); s.here = Places.manual(ll.first, ll.second); s.hereName = name; s.locNote = null
+                cityOpen = false; cityQ = ""; cityHits = emptyList(); refresh()
+            }
+            OutlinedTextField(value = cityQ, onValueChange = { q -> cityQ = q; scope.launch { cityHits = withContext(Dispatchers.Default) { Places.searchArea(ctx, q) } } },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { cityHits.firstOrNull()?.let { (n, ll) -> choose(n, ll) } }),
+                singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), placeholder = { Text("Type your city or district, e.g. Pune, North Goa") })
+            cityHits.forEach { (name, ll) ->
+                Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { choose(name, ll) }.background(Ink.paper).padding(horizontal = 12.dp, vertical = 10.dp))
+            }
         }
         // what to look for
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -124,8 +155,8 @@ fun NearMe(s: AppState) {
                 }, modifier = Modifier.fillMaxWidth().height(54.dp).pressScale(), shape = RoundedCornerShape(18.dp)) { Text("Use my location") }
                 list.isNullOrEmpty() -> Text("Nothing of this kind within 40 km in the offline list. Try Hospitals or your map app.", style = MaterialTheme.typography.bodyMedium)
                 else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Radar(list)
-                    list.forEachIndexed { i, n -> PlaceRow(i + 1, n) }
+                    s.here?.let { OfflineMap(it, list, around, picked) { i -> haptic.tick(); picked = i } }
+                    list.forEachIndexed { i, n -> PlaceRow(i + 1, n, picked == i) { haptic.tick(); picked = i } }
                 }
             }
         }
@@ -135,11 +166,11 @@ fun NearMe(s: AppState) {
 }
 
 @Composable
-private fun PlaceRow(i: Int, n: Near) {
+private fun PlaceRow(i: Int, n: Near, on: Boolean = false, pick: () -> Unit = {}) {
     val ctx = LocalContext.current
     val haptic = rememberHaptics()
     val p = n.place
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Ink.paper).padding(12.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (on) Ink.lavender.copy(alpha = 0.55f) else Ink.paper).clickable(onClick = pick).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(28.dp).background(if (p.emergency) Ink.rose else Ink.lavender, CircleShape), contentAlignment = Alignment.Center) {
                 Text("$i", style = MaterialTheme.typography.labelMedium)
@@ -158,32 +189,81 @@ private fun PlaceRow(i: Int, n: Near) {
     }
 }
 
-/** A radar of the places around you: distance on a log scale, direction as on a map (north up). Sweeps once a few seconds. */
+/**
+ * An offline map: drawn on the phone from the bundled OpenStreetMap list, with no map tiles and no internet.
+ * The faint dots are every health place nearby, so built-up streets show as dense clusters; numbered pins are
+ * the matches, the blue dot is you. Drag to move, pinch to zoom, tap a pin to see its name.
+ */
 @Composable
-private fun Radar(list: List<Near>) {
-    val sweep by rememberInfiniteTransition(label = "sweep").animateFloat(0f, 360f, infiniteRepeatable(tween(3600, easing = LinearEasing)), label = "a")
+private fun OfflineMap(here: android.location.Location, list: List<Near>, around: List<com.organa.app.engine.Place>, picked: Int?, pick: (Int) -> Unit) {
+    val lat0 = here.latitude; val lon0 = here.longitude
+    val kx = 111.32 * cos(Math.toRadians(lat0)); val ky = 110.57
+    val far = (list.maxOfOrNull { it.km } ?: 2.0).coerceIn(0.6, 40.0) * 1.25
+    var zoom by remember(list) { mutableFloatStateOf(1f) }
+    var pan by remember(list) { mutableStateOf(Offset.Zero) }
     val appear = remember(list) { Animatable(0f) }
     LaunchedEffect(list) { appear.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessLow)) }
-    val far = list.maxOf { it.km }.coerceAtLeast(1.0)
-    Box(Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(210.dp)) {
-            val c = center; val r = size.minDimension / 2
-            for (k in 1..3) drawCircle(Ink.lavenderDeep.copy(alpha = 0.12f), r * k / 3, c, style = Stroke(1.5f))
-            rotate(sweep, c) {
-                drawArc(Brush.sweepGradient(listOf(Color.Transparent, Ink.lavenderDeep.copy(alpha = 0.22f)), c), -60f, 60f, true,
-                    topLeft = Offset(c.x - r, c.y - r), size = androidx.compose.ui.geometry.Size(2 * r, 2 * r))
+    val pulse by rememberInfiniteTransition(label = "me").animateFloat(0f, 1f, infiniteRepeatable(tween(1800)), label = "p")
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val label = MaterialTheme.typography.labelSmall
+    Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFFF4F1FA))) {
+        Canvas(Modifier.fillMaxSize()
+            .pointerInput(list) { detectTransformGestures { _, p, z, _ -> zoom = (zoom * z).coerceIn(0.3f, 12f); pan += p } }
+            .pointerInput(list, zoom, pan) {
+                detectTapGestures { t ->
+                    val pxKm = size.width / 2f / far.toFloat() * zoom
+                    val c = Offset(size.width / 2f, size.height / 2f) + pan
+                    list.indices.minByOrNull { i ->
+                        val p = list[i].place
+                        (Offset(c.x + ((p.lon - lon0) * kx).toFloat() * pxKm, c.y - ((p.lat - lat0) * ky).toFloat() * pxKm) - t).getDistance()
+                    }?.let { i ->
+                        val p = list[i].place
+                        val d = (Offset(c.x + ((p.lon - lon0) * kx).toFloat() * pxKm, c.y - ((p.lat - lat0) * ky).toFloat() * pxKm) - t).getDistance()
+                        if (d < 70f) pick(i)
+                    }
+                }
+            }) {
+            val pxKm = size.width / 2f / far.toFloat() * zoom
+            val c = center + pan
+            fun at(la: Double, lo: Double) = Offset(c.x + ((lo - lon0) * kx).toFloat() * pxKm, c.y - ((la - lat0) * ky).toFloat() * pxKm)
+            // distance rings at round numbers
+            val step = listOf(0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0).first { it * pxKm > size.width / 7 }
+            for (k in 1..6) {
+                val r = (step * k).toFloat() * pxKm
+                drawCircle(Ink.lavenderDeep.copy(alpha = 0.10f), r, c, style = Stroke(1.5f))
+                val txt = if (step * k < 1) "${(step * k * 1000).toInt()} m" else "${fmtKm(step * k)} km"
+                drawText(measurer, txt, Offset(c.x + 4f, c.y - r - 30f), label.copy(color = Ink.soft))
             }
+            // every health place nearby, faint: shows where the town is
+            around.forEach { p -> val o = at(p.lat, p.lon); if (o.x in -5f..size.width + 5f && o.y in -5f..size.height + 5f) drawCircle(Ink.lavenderDeep.copy(alpha = 0.16f), 3.2f, o) }
+            // you
+            drawCircle(Ink.skyDeep.copy(alpha = 0.10f), (here.accuracy / 1000f * pxKm).coerceAtLeast(14f), c)
+            drawCircle(Ink.skyDeep.copy(alpha = (1 - pulse) * 0.35f), 12f + 26f * pulse, c)
+            drawCircle(Color.White, 12f, c); drawCircle(Ink.skyDeep, 8.5f, c)
+            // matches, numbered
             list.forEachIndexed { i, n ->
-                val rr = (ln(1 + n.km) / ln(1 + far)).toFloat() * r * 0.92f * appear.value
-                val a = Math.toRadians(n.bearing - 90)
-                val pt = Offset(c.x + rr * cos(a).toFloat(), c.y + rr * sin(a).toFloat())
-                drawCircle(Color.White, 9f, pt); drawCircle(if (n.place.emergency) Ink.roseDeep else Ink.lavenderDeep, 7f, pt)
+                val o = at(n.place.lat, n.place.lon)
+                val end = c + (o - c) * appear.value
+                val sel = picked == i
+                val col = if (n.place.emergency) Ink.roseDeep else Ink.lavenderDeep
+                drawCircle(Color.Black.copy(alpha = 0.12f), if (sel) 24f else 19f, end + Offset(0f, 3f))
+                drawCircle(Color.White, if (sel) 24f else 19f, end); drawCircle(col, if (sel) 20f else 15.5f, end)
+                val num = measurer.measure("${i + 1}", label.copy(color = Color.White))
+                drawText(num, topLeft = end - Offset(num.size.width / 2f, num.size.height / 2f))
+                if (sel) {
+                    val name = measurer.measure(n.place.name.take(34), label.copy(color = Ink.ink), constraints = androidx.compose.ui.unit.Constraints(maxWidth = (size.width * 0.6f).toInt()))
+                    val tl = Offset((end.x - name.size.width / 2f).coerceIn(8f, size.width - name.size.width - 8f), end.y - 34f - name.size.height)
+                    drawRoundRect(Color.White, tl - Offset(10f, 6f), androidx.compose.ui.geometry.Size(name.size.width + 20f, name.size.height + 12f), androidx.compose.ui.geometry.CornerRadius(18f))
+                    drawText(name, topLeft = tl)
+                }
             }
-            drawCircle(Ink.skyDeep, 9f, c); drawCircle(Ink.skyDeep.copy(alpha = 0.25f), 20f, c)
         }
-        Text("N", style = MaterialTheme.typography.labelMedium, color = Ink.soft, modifier = Modifier.align(Alignment.TopCenter))
+        Text("N ↑", style = MaterialTheme.typography.labelMedium, color = Ink.soft, modifier = Modifier.align(Alignment.TopEnd).padding(10.dp))
+        Text("Offline map · drag, pinch, tap a pin", style = MaterialTheme.typography.labelSmall, color = Ink.soft, modifier = Modifier.align(Alignment.BottomStart).padding(10.dp))
+        if (zoom != 1f || pan != Offset.Zero) TextButton(onClick = { zoom = 1f; pan = Offset.Zero }, modifier = Modifier.align(Alignment.BottomEnd)) { Text("Recentre") }
     }
 }
+private fun fmtKm(k: Double) = if (k == k.toInt().toDouble()) k.toInt().toString() else "%.1f".format(k)
 
 @Composable
 fun Pulse(color: Color = Ink.lavenderDeep) {

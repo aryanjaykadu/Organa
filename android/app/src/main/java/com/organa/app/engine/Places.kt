@@ -42,7 +42,9 @@ object Places {
 
     @Synchronized fun load(ctx: Context): List<Place> = all ?: run {
         val out = ArrayList<Place>(100_000)
-        GZIPInputStream(ctx.assets.open("places.tsv.gz")).bufferedReader().useLines { seq ->
+        // the build unpacks .gz assets and drops the extension, so the APK holds places.tsv; a raw .gz is read too
+        val raw = runCatching { ctx.assets.open("places.tsv") }.getOrNull() ?: GZIPInputStream(ctx.assets.open("places.tsv.gz"))
+        raw.bufferedReader().useLines { seq ->
             for (line in seq) {
                 val f = line.split('\t'); if (f.size < 8) continue
                 out += Place(f[0].toDouble(), f[1].toDouble(), f[2][0], f[3] == "1", f[4], f[5], f[6].lowercase(), f[7])
@@ -88,28 +90,69 @@ object Places {
         return hits.take(n)
     }
 
-    /** The phone's position from GPS or the network, with no internet needed for GPS. Null if none within 20 s. */
+    /** Every place in a box around a point (for the map's background: where the city is built up). */
+    fun around(ctx: Context, lat: Double, lon: Double, reach: Double = 25.0, max: Int = 6000): List<Place> {
+        val dLat = reach / 111.0; val dLon = reach / 111.0 / cos(Math.toRadians(lat)).coerceAtLeast(0.2)
+        val box = load(ctx).filter { kotlin.math.abs(it.lat - lat) < dLat && kotlin.math.abs(it.lon - lon) < dLon }
+        return if (box.size <= max) box else box.shuffled(java.util.Random(7)).take(max)
+    }
+
+    /** Districts and cities, with their centre, from the bundled list: lets someone pick a place when GPS cannot fix. */
+    @Volatile private var areaIndex: List<Pair<String, Pair<Double, Double>>>? = null
+    @Synchronized fun areas(ctx: Context): List<Pair<String, Pair<Double, Double>>> = areaIndex ?: run {
+        load(ctx).filter { it.area.isNotBlank() }.groupBy { it.area }.filter { it.value.size >= 3 }.map { (name, ps) ->
+            val la = ps.map { it.lat }.sorted(); val lo = ps.map { it.lon }.sorted()
+            Triple(name, la[la.size / 2] to lo[lo.size / 2], ps.size)
+        }.sortedByDescending { it.third }.map { it.first to it.second }.also { areaIndex = it }
+    }
+    fun searchArea(ctx: Context, q: String): List<Pair<String, Pair<Double, Double>>> {
+        val k = q.trim().lowercase(); if (k.length < 2) return emptyList()
+        val all = areas(ctx)
+        fun rank(n: String): Int { val l = n.lowercase(); return when { l == k -> 0; l.split(' ', '-').any { it == k } -> 1; l.startsWith(k) -> 2; l.split(' ', '-').any { it.startsWith(k) } -> 3; k in l -> 4; else -> 9 } }
+        return all.map { it to rank(it.first) }.filter { it.second < 9 }.sortedBy { it.second }.map { it.first }.take(6)
+    }
+
+    /**
+     * The phone's position, with no internet needed: every enabled source (GPS, network, fused) is asked at once
+     * and the first answer wins. A recent saved fix is used straight away; an older one only if nothing answers.
+     */
     @SuppressLint("MissingPermission")
     suspend fun locate(ctx: Context): Location? {
         val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        val providers = lm.getProviders(true)
-        val last = providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
-            .maxByOrNull { it.time }
-        if (last != null && System.currentTimeMillis() - last.time < 10 * 60_000) return last
-        val provider = listOf(LocationManager.FUSED_PROVIDER, LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).firstOrNull { it in providers }
-            ?: return last
-        val fresh = withTimeoutOrNull(20_000) {
+        val providers = lm.getProviders(true).filter { it != LocationManager.PASSIVE_PROVIDER }
+        val last = lm.getProviders(false).mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time }
+        if (last != null && System.currentTimeMillis() - last.time < 5 * 60_000) return last
+        if (providers.isEmpty()) return last
+        val fresh = withTimeoutOrNull(25_000) {
             suspendCancellableCoroutine<Location?> { k ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    val cancel = android.os.CancellationSignal()
-                    k.invokeOnCancellation { cancel.cancel() }
-                    lm.getCurrentLocation(provider, cancel, ContextCompat.getMainExecutor(ctx)) { k.resume(it) }
-                } else {
-                    @Suppress("DEPRECATION")
-                    lm.requestSingleUpdate(provider, { k.resume(it) }, android.os.Looper.getMainLooper())
+                val done = java.util.concurrent.atomic.AtomicBoolean(false)
+                var left = providers.size
+                val cancels = mutableListOf<android.os.CancellationSignal>()
+                val listeners = mutableListOf<android.location.LocationListener>()
+                fun finish(l: Location?) {
+                    if (l == null) { synchronized(done) { left-- }; if (left > 0) return }
+                    if (done.compareAndSet(false, true)) {
+                        cancels.forEach { it.cancel() }; listeners.forEach { runCatching { lm.removeUpdates(it) } }
+                        k.resume(l)
+                    }
+                }
+                k.invokeOnCancellation { cancels.forEach { it.cancel() }; listeners.forEach { runCatching { lm.removeUpdates(it) } } }
+                providers.forEach { p ->
+                    runCatching {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            val c = android.os.CancellationSignal(); cancels += c
+                            lm.getCurrentLocation(p, c, ContextCompat.getMainExecutor(ctx)) { finish(it) }
+                        } else {
+                            val l = android.location.LocationListener { finish(it) }; listeners += l
+                            @Suppress("DEPRECATION") lm.requestSingleUpdate(p, l, android.os.Looper.getMainLooper())
+                        }
+                    }.onFailure { finish(null) }
                 }
             }
         }
         return fresh ?: last
     }
+
+    /** A position the person chose by name (when GPS cannot fix indoors). */
+    fun manual(lat: Double, lon: Double): Location = Location("manual").apply { latitude = lat; longitude = lon; accuracy = 3000f; time = System.currentTimeMillis() }
 }

@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.animation.core.*
@@ -62,6 +64,14 @@ fun TalkScreen(s: AppState) {
     val list = rememberLazyListState()
     LaunchedEffect(Unit) { if (s.chat.isEmpty()) s.chooseLang(s.lang); s.listener.preload() }
     LaunchedEffect(s.chat.size) { if (s.chat.isNotEmpty()) list.animateScrollToItem(s.chat.size - 1) }
+    // hands-free: when Organa has finished saying its reply, the microphone opens again by itself
+    LaunchedEffect(s.chat.size, s.handsFree) {
+        if (!s.handsFree || s.chat.lastOrNull()?.fromMe != false) return@LaunchedEffect
+        kotlinx.coroutines.withTimeoutOrNull(1500) { snapshotFlow { s.speaker.speaking }.first { it } }
+        snapshotFlow { s.speaker.speaking || s.thinking || s.listener.listening || s.listener.decoding }.first { !it }
+        kotlinx.coroutines.delay(350)
+        if (s.handsFree && ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen(s, openScreen)
+    }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = 104.dp)) {
         Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 18.dp)) {
@@ -96,7 +106,7 @@ fun TalkScreen(s: AppState) {
                 }
             }
             if (s.thinking) item { TypingDots("Thinking on this phone") }
-            if (s.listener.listening) item { Text(s.listener.partial.ifEmpty { if (s.listener.own) "Listening on this phone… tap the microphone when you are done" else "Listening…" }, style = MaterialTheme.typography.bodyLarge, color = Ink.soft) }
+            if (s.listener.listening) item { Text(s.listener.partial.ifEmpty { if (s.listener.own) "Listening on this phone… just stop talking when you are done" else "Listening…" }, style = MaterialTheme.typography.bodyLarge, color = Ink.soft) }
             if (s.listener.decoding) item { TypingDots("Understanding your voice on this phone") }
         }
         s.aiNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.soft, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) }
@@ -114,6 +124,11 @@ fun TalkScreen(s: AppState) {
             }
         }
         Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(selected = s.handsFree, onClick = {
+                haptic.tick(); s.handsFree = !s.handsFree
+                if (s.handsFree) { if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen(s, openScreen) else mic.launch(Manifest.permission.RECORD_AUDIO) }
+                else { s.listener.destroy() }
+            }, label = { Text(if (s.handsFree) "Conversation on" else "Conversation") }, modifier = Modifier.padding(start = 8.dp))
             TextButton(onClick = { s.readAloud() }) { Text("Read my report aloud") }
             if (!s.speechPack) TextButton(onClick = { packs = true }) { Text("Listen without Google") }
         }
@@ -123,7 +138,7 @@ fun TalkScreen(s: AppState) {
 
 private fun listen(s: AppState, openScreen: () -> Unit) {
     s.speaker.stop(); s.note = null
-    s.listener.start(s.lang, onText = { s.hear(it) }, onError = { s.note = it }, useScreen = openScreen)
+    s.listener.start(s.lang, onText = { s.hear(it) }, onError = { s.note = it; s.handsFree = false }, useScreen = { s.handsFree = false; openScreen() })
 }
 
 @Composable
@@ -170,12 +185,15 @@ private fun LanguagePacks(s: AppState, close: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("Organa's own speech model", style = MaterialTheme.typography.titleSmall)
-                Text(if (s.speechPack) "Installed (${com.organa.app.engine.SpeechPack.sizeMb(ctx)} MB). Listening in all 12 languages happens inside Organa, with no Google service and no internet."
+                val builtIn = com.organa.app.engine.SpeechPack.bundled(ctx)
+                Text(if (builtIn) "Built into Organa (${com.organa.app.engine.SpeechPack.sizeMb(ctx)} MB). Listening in all 12 languages happens inside the app, with no Google service and no internet. Nothing to set up."
+                    else if (s.speechPack) "Installed (${com.organa.app.engine.SpeechPack.sizeMb(ctx)} MB). Listening in all 12 languages happens inside Organa, with no Google service and no internet."
                     else "Add it once and Organa understands all 12 languages itself, with no Google service and no internet: copy organa-speech-omnilingual.zip (350 MB, Meta Omnilingual ASR, Apache-2.0) to this phone, then pick it here.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
                 val pickSpeech = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) s.importSpeech(uri) }
                 s.speechBusy?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.soft, modifier = Modifier.padding(top = 4.dp)) }
-                if (s.speechPack) TextButton(onClick = { s.removeSpeech() }) { Text("Remove speech model") }
+                if (builtIn) Unit
+                else if (s.speechPack) TextButton(onClick = { s.removeSpeech() }) { Text("Remove speech model") }
                 else OutlinedButton(onClick = { pickSpeech.launch(arrayOf("*/*")) }, enabled = s.speechBusy?.startsWith("Copying") != true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Add speech model") }
                 Spacer(Modifier.height(14.dp))
                 Text("Phone's own recogniser and voices", style = MaterialTheme.typography.titleSmall)
@@ -224,14 +242,18 @@ fun dial(ctx: Context, n: String) = try { ctx.startActivity(Intent(Intent.ACTION
 fun CareScreen(s: AppState) {
     val ctx = LocalContext.current
     val t = s.eval.triage
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 130.dp),
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    // "find nearby" opens Organa's own offline list (a map app's search needs the internet)
+    val showNear: (String) -> Unit = { k -> s.nearNeed = k; scope.launch { scroll.animateScrollTo(scroll.maxValue) } }
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).statusBarsPadding().padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 130.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Care near me", style = MaterialTheme.typography.headlineMedium)
         TriageCard(s) {}
         if (t.sev == "emergency" || t.sev == "urgent") {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = { dial(ctx, "108") }, colors = ButtonDefaults.buttonColors(containerColor = Ink.roseDeep), modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(18.dp)) { Text("Call 108") }
-                OutlinedButton(onClick = { findNearby(ctx, "hospital emergency") }, modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(18.dp)) { Text("Nearest emergency") }
+                OutlinedButton(onClick = { showNear("emergency") }, modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(18.dp)) { Text("Nearest emergency") }
             }
         }
         t.alerts.forEach { a ->
@@ -250,7 +272,7 @@ fun CareScreen(s: AppState) {
                     Pill(if (sp.sev == "emergency" || sp.sev == "urgent") "high" else if (sp.sev == "none") "low" else "mid", Care.SEV_INFO[sp.sev]?.whenText?.lowercase()?.ifEmpty { null } ?: sp.sev)
                 }
                 Text("Because of: " + sp.reasons.take(4).joinToString("; "), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
-                OutlinedButton(onClick = { findNearby(ctx, spec.search) }, shape = RoundedCornerShape(14.dp)) { Text("Find a ${spec.label.substringBefore(" /").lowercase()} nearby") }
+                OutlinedButton(onClick = { showNear(sp.key) }, shape = RoundedCornerShape(14.dp)) { Text("Find a ${spec.label.substringBefore(" /").lowercase()} nearby") }
             }
         }
         NearMe(s)

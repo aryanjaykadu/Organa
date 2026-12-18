@@ -44,6 +44,7 @@ fun ReportScreen(s: AppState) {
             Text("Tap any value to change it. Ranges are typical adult values; the range printed on your report takes precedence.", style = MaterialTheme.typography.bodySmall)
         }
         item { Box(Modifier.enter(1)) { Profile(s) { editing = it } } }
+        item { SelfCheckCard(s) }
         if (!s.report.isEmpty) item { Box(Modifier.enter(2)) { HistoryCard(s) } }
         for ((g, title) in Data.groups) {
             val tests = Data.tests.filter { it.group == g }
@@ -78,6 +79,7 @@ fun ReportScreen(s: AppState) {
         }
         item { Scores(s) }
         item { Models(s) }
+        item { WhatIfCard(s) }
     }
 
     editing?.let { ed -> ValueDialog(ed, s.report.v(ed.key), onDone = { v -> if (v == null) s.remove(ed.key) else s.setValues(mapOf(ed.key to v)); editing = null }, onDismiss = { editing = null }) }
@@ -169,7 +171,7 @@ private fun Scores(s: AppState) {
     }
 }
 
-private val ORGAN_NAME = mapOf("heart" to "Heart (coronary disease)", "liver" to "Liver disease", "fattyliver" to "Fatty liver", "fibrosis" to "Liver scarring",
+internal val ORGAN_NAME = mapOf("heart" to "Heart (coronary disease)", "liver" to "Liver disease", "fattyliver" to "Fatty liver", "fibrosis" to "Liver scarring",
     "kidney" to "Kidney disease", "pancreas" to "Diabetes", "thyroid" to "Underactive thyroid", "bones" to "Bone thinning", "lungs" to "Lung airflow",
     "gallbladder" to "Gallstones", "hearing" to "Hearing loss", "gums" to "Gum disease")
 

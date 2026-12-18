@@ -41,6 +41,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
     var eval: Evaluation by mutableStateOf(Engine.evaluate(report)); private set
     var next by mutableStateOf<NextTestResult?>(null); private set
     var nextBusy by mutableStateOf(false); private set
+    var whatIfs by mutableStateOf<List<com.organa.app.engine.WhatIf>>(emptyList()); private set
     private var nextJob: Job? = null
     var tab by mutableStateOf(Tab.Home)
     var scanning by mutableStateOf(false)
@@ -48,6 +49,8 @@ class AppState(app: Application) : AndroidViewModel(app) {
     val chat = mutableStateListOf<Msg>()
     var note by mutableStateOf<String?>(null)
     var thinking by mutableStateOf(false)
+    /** Conversation mode: the microphone reopens after each spoken reply. */
+    var handsFree by mutableStateOf(false)
     var chatPack by mutableStateOf(ChatPack.installed(app))
     var packBusy by mutableStateOf<String?>(null)
 
@@ -55,6 +58,9 @@ class AppState(app: Application) : AndroidViewModel(app) {
     var here by mutableStateOf<android.location.Location?>(null)
     var locating by mutableStateOf(false)
     var locNote by mutableStateOf<String?>(null)
+    var hereName by mutableStateOf<String?>(null)
+    /** The kind of care to show in the offline "near you" list, set by the Care screen's buttons. */
+    var nearNeed by mutableStateOf<String?>(null)
     val speaker = Speaker(app)
     val listener = Listener(app)
 
@@ -93,6 +99,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
             delay(300); nextBusy = true
             val res = withContext(Dispatchers.Default) { runCatching { NextTest.run(r) }.getOrNull() }
             next = res; nextBusy = false
+            whatIfs = withContext(Dispatchers.Default) { runCatching { com.organa.app.engine.Insight.whatIf(r, Engine.evaluate(r)) }.getOrDefault(emptyList()) }
         }
     }
     init { refreshNext() }

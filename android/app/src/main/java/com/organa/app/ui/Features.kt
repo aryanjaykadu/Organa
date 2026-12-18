@@ -22,6 +22,7 @@ import com.organa.app.engine.LabResult
 import com.organa.app.engine.fmt
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------- questions for the doctor
 private val GROUP_Q = mapOf(
@@ -148,6 +149,53 @@ fun HistoryCard(s: AppState) {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(Ink.paper).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(h.time)), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 Text("${h.values.count { Data.test.containsKey(it.key) }} values", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- report self-check (catches misread values)
+@Composable
+fun SelfCheckCard(s: AppState) {
+    val checks = remember(s.report) { com.organa.app.engine.Insight.selfCheck(s.report) }
+    if (checks.isEmpty()) return
+    val haptic = rememberHaptics()
+    Column(Modifier.fillMaxWidth().animateContentSize(spring()).card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Self-check: ${checks.size} value${if (checks.size > 1) "s" else ""} to look at", style = MaterialTheme.typography.titleMedium)
+        Text("Lab values are tied to each other by chemistry. These break those ties, so they were probably misread or mistyped.", style = MaterialTheme.typography.bodySmall)
+        checks.forEach { c ->
+            Column(Modifier.fillMaxWidth().background((if (c.sev == "fix") Ink.rose else Ink.paper).copy(alpha = 0.55f), RoundedCornerShape(14.dp)).padding(12.dp)) {
+                Text(c.text, style = MaterialTheme.typography.bodyMedium)
+                if (c.key != null && c.fix != null) TextButton(onClick = { haptic.success(); s.setValues(mapOf(c.key to c.fix)) }) {
+                    Text("Use ${fmt(c.fix)} ${Data.test[c.key]?.unit ?: ""}".trim())
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- what would change my result (counterfactuals)
+@Composable
+fun WhatIfCard(s: AppState) {
+    val list = s.whatIfs
+    if (list.isEmpty()) return
+    Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("What would change the result", style = MaterialTheme.typography.titleMedium)
+        Text("Organa re-ran its own organ models on this phone with one value changed at a time. Goals to discuss with your doctor, not a treatment plan.",
+            style = MaterialTheme.typography.bodySmall)
+        list.groupBy { it.key }.values.take(5).forEach { group ->
+            val w0 = group.first()
+            val change = if (w0.key == "smoke") "Stopping smoking" else "${w0.label} at ${fmt(group.maxOf { it.to }.takeIf { w0.from < w0.to } ?: group.minOf { it.to })} ${w0.unit}".trim() + " (now ${fmt(w0.from)})"
+            Column(Modifier.fillMaxWidth().background(Ink.paper, RoundedCornerShape(14.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(change, style = MaterialTheme.typography.titleSmall)
+                group.forEach { w ->
+                    Text("${ORGAN_NAME[w.organ] ?: w.organ}: ${(w.p0 * 100).roundToInt()}% → ${(w.p1 * 100).roundToInt()}%" + if (w.flips) ", below the flag line" else "",
+                        style = MaterialTheme.typography.bodyMedium, color = if (w.flips) Ink.mintDeep else Ink.ink)
+                    Box(Modifier.fillMaxWidth().height(8.dp).background(Ink.lavender.copy(alpha = 0.35f), RoundedCornerShape(4.dp))) {
+                        Box(Modifier.fillMaxWidth(w.p0.toFloat().coerceIn(0.02f, 1f)).height(8.dp).background(Ink.rose, RoundedCornerShape(4.dp)))
+                        Box(Modifier.fillMaxWidth(w.p1.toFloat().coerceIn(0.02f, 1f)).height(8.dp).background(Ink.mintDeep, RoundedCornerShape(4.dp)))
+                    }
+                }
             }
         }
     }
