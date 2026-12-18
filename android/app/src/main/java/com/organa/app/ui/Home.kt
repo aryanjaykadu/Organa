@@ -1,5 +1,11 @@
 package com.organa.app.ui
 
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+
 import kotlin.math.roundToInt
 import com.organa.app.engine.fmt
 import androidx.compose.ui.draw.clip
@@ -12,7 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -33,8 +39,9 @@ val SHORT = mapOf("cbc" to "Blood", "sugar" to "Sugar", "lipid" to "Lipids", "li
 @Composable
 fun HomeScreen(s: AppState) {
     val e = s.eval
+    val haptic = rememberHaptics()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(bottom = 120.dp)) {
-        Column(Modifier.padding(horizontal = 22.dp, vertical = 18.dp)) {
+        Column(Modifier.padding(horizontal = 22.dp, vertical = 18.dp).enter(0)) {
             Text("Organa", style = MaterialTheme.typography.titleMedium, color = Ink.lavenderDeep)
             Spacer(Modifier.height(14.dp))
             Text(if (s.report.isEmpty) "What does your blood test say?" else "Here is what your report says.", style = MaterialTheme.typography.displaySmall)
@@ -43,16 +50,17 @@ fun HomeScreen(s: AppState) {
                 style = MaterialTheme.typography.bodyLarge, color = Ink.soft)
         }
 
-        TubeRack(s)
+        Box(Modifier.enter(1)) { TubeRack(s) }
 
         Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { s.scanning = true }, modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(18.dp)) { Text("Scan a report") }
-                OutlinedButton(onClick = { s.tab = Tab.Talk }, modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(18.dp)) { Text("Say the values") }
+            Row(Modifier.enter(2), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = { haptic.tick(); s.scanning = true }, modifier = Modifier.weight(1f).height(58.dp).pressScale(), shape = RoundedCornerShape(20.dp)) { Text("Scan a report") }
+                OutlinedButton(onClick = { haptic.tick(); s.tab = Tab.Talk }, modifier = Modifier.weight(1f).height(58.dp).pressScale(), shape = RoundedCornerShape(20.dp)) { Text("Say the values") }
             }
-            if (!s.report.isEmpty) TriageCard(s) { s.tab = Tab.Care }
-            if (!s.report.isEmpty) NextTestCard(s)
-            if (s.report.isEmpty || s.report.values.size < 6) Samples(s)
+            if (!s.report.isEmpty) Box(Modifier.enter(3)) { TriageCard(s) { haptic.tick(); s.tab = Tab.Care } }
+            if (!s.report.isEmpty) Box(Modifier.enter(4)) { DoctorQuestions(s) }
+            if (!s.report.isEmpty) Box(Modifier.enter(5)) { NextTestCard(s) }
+            if (s.report.isEmpty || s.report.values.size < 6) Box(Modifier.enter(6)) { Samples(s) }
             Text("A research prototype, not a diagnosis. Your values stay on this phone.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
         }
     }
@@ -61,14 +69,17 @@ fun HomeScreen(s: AppState) {
 @Composable
 private fun TubeRack(s: AppState) {
     val e = s.eval
+    val haptic = rememberHaptics()
+    val wave by rememberInfiniteTransition(label = "wave").animateFloat(0f, 6.2832f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "w")
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for ((g, _) in Data.groups) {
             val tests = Data.tests.filter { it.group == g }
             val got = e.labs.filter { it.t.group == g }
-            val fill = if (tests.isEmpty()) 0f else got.size.toFloat() / tests.size
+            val target = if (tests.isEmpty()) 0f else got.size.toFloat() / tests.size
+            val fill by animateFloatAsState(target, spring(dampingRatio = 0.45f, stiffness = 90f), label = "fill")
             val lv = got.fold("na") { a, l -> worst(a, l.level) }
-            Column(Modifier.width(54.dp).clip(RoundedCornerShape(12.dp)).clickable { s.tab = Tab.Report }, horizontalAlignment = Alignment.CenterHorizontally) {
-                Tube(tubeOf(g), fill, if (got.isEmpty()) null else levelColor(lv).second)
+            Column(Modifier.width(54.dp).pressScale(0.9f).clip(RoundedCornerShape(12.dp)).clickable { haptic.soft(); s.tab = Tab.Report }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Tube(tubeOf(g), fill, if (got.isEmpty()) null else levelColor(lv).second, wave = wave)
                 Spacer(Modifier.height(6.dp))
                 Text(SHORT[g] ?: g, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
                 Text(if (got.isEmpty()) "–" else "${got.size}/${tests.size}", style = MaterialTheme.typography.bodySmall)
@@ -79,7 +90,7 @@ private fun TubeRack(s: AppState) {
 
 /** One collection tube: coloured cap, glass body, blood filled to how much of that panel has been read, and a result band. */
 @Composable
-fun Tube(cap: Pair<Color, Color>, fill: Float, band: Color?, modifier: Modifier = Modifier.size(width = 40.dp, height = 132.dp)) {
+fun Tube(cap: Pair<Color, Color>, fill: Float, band: Color?, modifier: Modifier = Modifier.size(width = 40.dp, height = 132.dp), wave: Float = 0f) {
     Canvas(modifier) {
         val w = size.width; val h = size.height
         val capH = h * 0.16f; val bodyW = w * 0.72f; val x0 = (w - bodyW) / 2
@@ -94,10 +105,15 @@ fun Tube(cap: Pair<Color, Color>, fill: Float, band: Color?, modifier: Modifier 
         drawPath(body, Color.White)
         if (fill > 0f) {
             val level = top + (h - top) * (1 - fill.coerceIn(0f, 1f)) + 2f
+            // the surface moves gently, like liquid in a tube held in the hand
+            val amp = if (fill < 0.98f) h * 0.012f else 0f
             val blood = Path().apply {
-                moveTo(x0, level); lineTo(x0, h - r); quadraticTo(x0, h, x0 + r, h); quadraticTo(x0 + bodyW, h, x0 + bodyW, h - r); lineTo(x0 + bodyW, level); close()
+                moveTo(x0, level + amp * kotlin.math.sin(wave)); lineTo(x0, h - r); quadraticTo(x0, h, x0 + r, h); quadraticTo(x0 + bodyW, h, x0 + bodyW, h - r)
+                lineTo(x0 + bodyW, level + amp * kotlin.math.sin(wave + 3.1f))
+                quadraticTo(x0 + bodyW / 2, level + amp * 2.2f * kotlin.math.sin(wave + 1.6f), x0, level + amp * kotlin.math.sin(wave)); close()
             }
-            drawPath(blood, Color(0xFFE9A3AE))
+            drawPath(blood, Brush.verticalGradient(listOf(Color(0xFFF0B4BE), Color(0xFFD9798A)), startY = level, endY = h))
+            drawLine(Color.White.copy(alpha = 0.55f), Offset(x0 + bodyW * 0.22f, top + 6f), Offset(x0 + bodyW * 0.22f, h - r), strokeWidth = bodyW * 0.09f) // glass glint
         }
         band?.let { drawRect(it, Offset(x0, top + (h - top) * 0.18f), Size(bodyW, (h - top) * 0.07f)) } // label band: result colour
         drawPath(body, Ink.ink.copy(alpha = 0.55f), style = Stroke(width = 1.6f))
@@ -109,8 +125,17 @@ fun TriageCard(s: AppState, onOpen: () -> Unit) {
     val t = s.eval.triage
     val info = Care.SEV_INFO.getValue(t.sev)
     val (bg, deep) = sevColor(t.sev)
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(bg).clickable(onClick = onOpen).padding(20.dp)) {
-        if (info.whenText.isNotEmpty()) Text(info.whenText, style = MaterialTheme.typography.labelLarge, color = deep)
+    val alarm = t.sev == "emergency" || t.sev == "urgent"
+    val glow by rememberInfiniteTransition(label = "glow").animateFloat(0f, 1f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "g")
+    Column(Modifier.fillMaxWidth().pressScale(0.98f).clip(RoundedCornerShape(26.dp))
+        .background(Brush.linearGradient(listOf(bg, bg.copy(alpha = 0.55f), Color.White.copy(alpha = 0.7f))))
+        .border(if (alarm) 2.dp else 1.dp, deep.copy(alpha = if (alarm) 0.35f + 0.5f * glow else 0.15f), RoundedCornerShape(26.dp))
+        .clickable(onClick = onOpen).padding(20.dp)) {
+        if (info.whenText.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(9.dp).graphicsLayer { val k = if (alarm) 0.8f + 0.4f * glow else 1f; scaleX = k; scaleY = k }.background(deep, CircleShape))
+            Spacer(Modifier.width(8.dp))
+            Text(info.whenText, style = MaterialTheme.typography.labelLarge, color = deep)
+        }
         Text(info.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 4.dp))
         Spacer(Modifier.height(6.dp))
         Text(info.text, style = MaterialTheme.typography.bodyMedium)
@@ -124,13 +149,14 @@ fun TriageCard(s: AppState, onOpen: () -> Unit) {
 
 @Composable
 private fun Samples(s: AppState) {
+    val haptic = rememberHaptics()
     Column(Modifier.fillMaxWidth().card().padding(18.dp)) {
         Text("No report with you?", style = MaterialTheme.typography.titleMedium)
         Text("Open a sample. These are illustrative values, not real patients.", style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(10.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Data.demos.forEachIndexed { i, (name, _) ->
-                Box(Modifier.clip(RoundedCornerShape(14.dp)).background(Ink.paper).clickable { s.loadDemo(i); s.tab = Tab.Report }.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Box(Modifier.pressScale().clip(RoundedCornerShape(14.dp)).background(Ink.paper).clickable { haptic.success(); s.loadDemo(i); s.tab = Tab.Report }.padding(horizontal = 14.dp, vertical = 10.dp)) {
                     Text(name, style = MaterialTheme.typography.labelLarge)
                 }
             }
@@ -158,7 +184,8 @@ fun NextTestCard(s: AppState) {
                         Text("settles ${"%.1f".format(p.value)}", style = MaterialTheme.typography.bodySmall)
                     }
                     Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(8.dp).background(Ink.paper, RoundedCornerShape(4.dp))) {
-                        Box(Modifier.fillMaxWidth((p.value / mx).toFloat()).height(8.dp).background(Ink.lavenderDeep, RoundedCornerShape(4.dp)))
+                        val wv by animateFloatAsState((p.value / mx).toFloat(), spring(dampingRatio = 0.7f, stiffness = 120f), label = "bar")
+                        Box(Modifier.fillMaxWidth(wv).height(8.dp).background(Brush.horizontalGradient(listOf(Ink.lavenderDeep, Ink.skyDeep)), RoundedCornerShape(4.dp)))
                     }
                     if (p.settles.isNotEmpty()) Text("Mostly: " + p.settles.joinToString(", ") { q ->
                         val (kind, k) = q.split(":"); if (kind == "model") "${Data.models[k]?.name ?: k} flag" else "${Data.test[k]?.label ?: k} range"

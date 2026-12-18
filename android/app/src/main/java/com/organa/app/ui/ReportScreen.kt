@@ -1,5 +1,7 @@
 package com.organa.app.ui
 
+import androidx.compose.ui.draw.clip
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -31,6 +33,7 @@ fun ReportScreen(s: AppState) {
     var editing by remember { mutableStateOf<Edit?>(null) }
     var adding by remember { mutableStateOf<String?>(null) }
     val e = s.eval
+    val haptic = rememberHaptics()
 
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 130.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -40,12 +43,13 @@ fun ReportScreen(s: AppState) {
             }
             Text("Tap any value to change it. Ranges are typical adult values; the range printed on your report takes precedence.", style = MaterialTheme.typography.bodySmall)
         }
-        item { Profile(s) { editing = it } }
+        item { Box(Modifier.enter(1)) { Profile(s) { editing = it } } }
+        if (!s.report.isEmpty) item { Box(Modifier.enter(2)) { HistoryCard(s) } }
         for ((g, title) in Data.groups) {
             val tests = Data.tests.filter { it.group == g }
             val rows = e.labs.filter { it.t.group == g }
             item(key = g) {
-                Column(Modifier.fillMaxWidth().card().padding(16.dp)) {
+                Column(Modifier.fillMaxWidth().enter(3).card().padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(14.dp).background(tubeOf(g).first, CircleShape))
                         Spacer(Modifier.width(10.dp))
@@ -54,12 +58,16 @@ fun ReportScreen(s: AppState) {
                     }
                     if (rows.isEmpty()) Text("Nothing from this panel yet.", style = MaterialTheme.typography.bodySmall)
                     rows.forEach { l ->
-                        Column(Modifier.fillMaxWidth().clickable { editing = Edit(l.t.key, l.t.label, l.t.units) }.padding(vertical = 10.dp)) {
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { haptic.tick(); editing = Edit(l.t.key, l.t.label, l.t.units) }.padding(vertical = 10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(l.t.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                                 Text("${fmt(l.v)} ${l.t.unit}", style = MaterialTheme.typography.titleSmall)
                                 Spacer(Modifier.width(10.dp))
                                 Pill(l.level, when (l.level) { "low" -> "in range"; "mid" -> "borderline"; "high" -> if (l.dir < 0) "low" else "high"; else -> "no range" })
+                            }
+                            trendOf(s, l)?.let { (txt, better) ->
+                                Text(txt + if (better) " · better" else " · further from range", style = MaterialTheme.typography.labelMedium,
+                                    color = if (better) Ink.mintDeep else Ink.roseDeep, modifier = Modifier.padding(top = 2.dp))
                             }
                             val why = if (l.level == "low" || l.level == "na") null else if (l.dir < 0) l.t.low ?: l.t.high else l.t.high ?: l.t.low
                             Text(l.text + (why?.let { ". $it" } ?: ""), style = MaterialTheme.typography.bodySmall)

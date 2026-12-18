@@ -51,8 +51,29 @@ class AppState(app: Application) : AndroidViewModel(app) {
     var chatPack by mutableStateOf(ChatPack.installed(app))
     var packBusy by mutableStateOf<String?>(null)
 
+    // where the person is, for care near them (GPS only, never leaves the phone)
+    var here by mutableStateOf<android.location.Location?>(null)
+    var locating by mutableStateOf(false)
+    var locNote by mutableStateOf<String?>(null)
     val speaker = Speaker(app)
     val listener = Listener(app)
+
+    // ---------------------------------------------------------------- saved reports, for trends (on this phone only)
+    data class Snap(val time: Long, val values: Map<String, Double>)
+    var history by mutableStateOf(loadHistory()); private set
+    private fun loadHistory(): List<Snap> = try {
+        val a = org.json.JSONArray(prefs.getString("history", "[]")!!)
+        List(a.length()) { i -> a.getJSONObject(i).let { o -> val v = o.getJSONObject("v"); Snap(o.getLong("t"), v.keys().asSequence().associateWith { v.getDouble(it) }) } }
+    } catch (_: Exception) { emptyList() }
+    fun saveSnapshot() {
+        if (report.isEmpty) return
+        if (history.lastOrNull()?.values == report.values) { note = "This report is already saved."; return }
+        history = (history + Snap(System.currentTimeMillis(), report.values)).takeLast(24)
+        val a = org.json.JSONArray(); history.forEach { h -> a.put(JSONObject().put("t", h.time).put("v", JSONObject(h.values))) }
+        prefs.edit().putString("history", a.toString()).apply()
+    }
+    /** Speak text aloud in the chosen language, without adding it to the chat. */
+    fun speak(text: String) { speaker.speak(text, lang) }
 
     fun setValues(v: Map<String, Double>) = update(report.with(v))
     fun clear() = update(Report())
@@ -99,6 +120,13 @@ class AppState(app: Application) : AndroidViewModel(app) {
     fun hear(text: String) {
         if (text.isBlank()) return
         chat += Msg(true, text)
+        // "what should I ask my doctor?": the question list, built from the report
+        if (Regex("(?i)\\b(ask|questions?)\\b.*\\b(doctor|dr)\\b|\\bwhat (should|do) i ask\\b").containsMatchIn(text) && !report.isEmpty) {
+            val qs = doctorQuestions(this)
+            say(if (qs.isEmpty()) "Your results are in range, so just ask when your next routine check-up should be."
+                else "You could ask: " + qs.mapIndexed { i, q -> "${i + 1}. $q" }.joinToString(" "))
+            return
+        }
         val h = VoiceParser.parse(text)
         if (h.values.isNotEmpty()) {
             setValues(Data.canon(h.values))
@@ -112,11 +140,10 @@ class AppState(app: Application) : AndroidViewModel(app) {
         val t = eval.triage
         if ("emergency" in h.intents) { say(I18n.t(lang, "emergency")); tab = Tab.Care; return }
         val organ = h.intents.firstOrNull { it in setOf("heart", "liver", "kidneys", "thyroid") }
-        if (organ != null) {
-            val level = eval.regions[organ] ?: "na"
-            say("${I18n.organWord(lang, I18n.regionOrgan(organ) ?: organ)}: ${I18n.statusWord(lang, level)}${I18n.stop(lang)}")
-            return
-        }
+        val organAnswer = organ?.let { "${I18n.organWord(lang, I18n.regionOrgan(it) ?: it)}: ${I18n.statusWord(lang, eval.regions[it] ?: "na")}${I18n.stop(lang)}" }
+        // with on-device AI, questions get a worded answer; the rule answer is the fallback
+        if (!thinking && (chatPack || lang.startsWith("en")) && "doctor" !in h.intents && !(organ == null && "summary" in h.intents) && t.sev != "empty") { askModel(text, organAnswer); return }
+        if (organAnswer != null) { say(organAnswer); return }
         if ("doctor" in h.intents) {
             if (t.sev == "empty") { say(I18n.t(lang, "empty")); return }
             val top = if (t.sev == "emergency") "emergency" else t.specs.firstOrNull { it.key != "emergency" }?.key ?: "gp"
@@ -124,47 +151,144 @@ class AppState(app: Application) : AndroidViewModel(app) {
             tab = Tab.Care; return
         }
         if ("summary" in h.intents) { say(summary().joinToString(" ")); return }
-        if (chatPack && !thinking) { askModel(text); return }
         say(I18n.t(lang, "noparse"))
     }
 
     // ---------------------------------------------------------------- optional on-device language model
     /** What the model may use: this person's results in Organa's own words, nothing else. */
-    fun facts(): List<String> {
-        val out = mutableListOf<String>()
-        report.v("age")?.let { out += "Age ${fmt(it)}" }
-        report.v("sex")?.let { out += if (it == 1.0) "Sex male" else "Sex female" }
-        eval.labs.forEach { l -> out += "${l.t.label}: ${fmt(l.v)} ${l.t.unit}, ${I18n.statusWord("en-IN", l.level)}. ${l.text}".trim() }
-        eval.models.values.filter { it.ran }.forEach { m ->
-            out += "Organa model for ${Data.models[m.organ]?.name ?: m.organ}: ${(m.p * 100).roundToInt()}% chance" +
-                when (m.conf) { "yes" -> ", likely: worth a follow-up"; "no" -> ", likely clear"; "unsure" -> ", can't tell from these tests"; else -> "" }
-        }
-        if (eval.triage.sev != "empty") out += "Overall: " + I18n.t("en-IN", eval.triage.sev)
-        next?.ranked?.firstOrNull()?.let { out += "Most useful next test: ${it.label}" }
-        return out
+    private val TOPICS = mapOf(
+        "kidney" to setOf("creat", "urea", "uacr", "uric", "na", "k", "kidney"), "liver" to setOf("alt", "ast", "alp", "ggt", "tbil", "dbil", "alb", "tp", "liver", "fattyliver", "fibrosis"),
+        "sugar" to setOf("fglu", "hba1c", "glu2h", "pancreas"), "diabet" to setOf("fglu", "hba1c", "glu2h", "pancreas"), "heart" to setOf("ldl", "hdl", "tchol", "tg", "bnp", "ck", "heart"),
+        "cholesterol" to setOf("ldl", "hdl", "tchol", "tg"), "thyroid" to setOf("tsh", "ft4", "t3", "t4", "thyroid"), "blood" to setOf("hb", "wbc", "plt", "lymph", "eos", "rdw", "mcv"),
+        "anaemi" to setOf("hb", "mcv", "rdw", "ferritin", "b12"), "anemi" to setOf("hb", "mcv", "rdw", "ferritin", "b12"), "bone" to setOf("ca", "phos", "vitd", "pth", "bones"),
+        "vitamin" to setOf("vitd", "b12"), "iron" to setOf("ferritin", "hb"), "gall" to setOf("gallbladder", "tbil"), "lung" to setOf("lungs"),
+    )
+    private fun topicKeys(question: String): Set<String> {
+        val q = question.lowercase()
+        return TOPICS.filterKeys { it in q }.values.flatten().toSet() +
+            Data.tests.filter { t -> (t.key.length > 2 && Regex("\\b${Regex.escape(t.key)}\\b").containsMatchIn(q)) || t.label.lowercase().split(" ", "(", ")").any { w -> w.length > 4 && w in q } }.map { it.key }
     }
 
-    private fun askModel(q: String) {
+    /**
+     * Organa's own answer to a question, in English, written only from this report: the results the
+     * question is about (out-of-range ones with Organa's explanation), the matching organ models
+     * and their conformal verdicts. The language model may only reword this.
+     */
+    fun draft(question: String): Pair<String, List<String>> {
+        val keys = topicKeys(question)
+        fun isOff(l: com.organa.app.engine.LabResult) = l.level == "mid" || l.level == "high"
+        var rel = eval.labs.filter { it.t.key in keys }
+        if (rel.isEmpty()) rel = eval.labs.filter { isOff(it) }.sortedByDescending { it.level == "high" }.take(4)
+        val out = mutableListOf<String>(); val must = mutableListOf<String>()
+        rel.filter { isOff(it) }.sortedByDescending { it.level == "high" }.take(3).forEach { l ->
+            val why = (if (l.dir < 0) l.t.low else l.t.high)?.trim()?.removeSuffix(".")
+            out += "${l.t.label} is ${fmt(l.v)} ${l.t.unit}, ${if (l.dir < 0) "below" else "above"} the normal range." + (why?.let { " Organa's note: $it." } ?: "") +
+                (trendOf(this, l)?.let { (_, better) ->
+                    val pv = history.last { it.values.containsKey(l.t.key) }.values.getValue(l.t.key)
+                    must += fmt(pv)
+                    " Last saved report: ${fmt(pv)}, so it has ${if (better) "improved" else "moved further from the range"}."
+                } ?: "")
+            must += fmt(l.v)
+        }
+        val fine = rel.filter { !isOff(it) }.map { it.t.label }
+        if (fine.isNotEmpty()) out += "${fine.take(5).joinToString(", ")} ${if (fine.size == 1) "is" else "are"} in the normal range."
+        val models = eval.models.values.filter { it.ran && (it.organ in keys || (keys.isEmpty() && it.conf == "yes")) }.sortedByDescending { it.p }.take(2)
+        models.forEach { m ->
+            val name = Data.models[m.organ]?.name ?: m.organ
+            out += "Organa's $name model estimates ${(m.p * 100).roundToInt()}%" + when (m.conf) { "yes" -> ", worth a follow-up with a doctor."; "no" -> ", likely clear."; "unsure" -> ", which these tests can't settle."; else -> "." }
+        }
+        if (out.isEmpty()) out += summary().joinToString(" ")
+        return out.joinToString(" ") to must
+    }
+
+    private val GENERIC = setOf("total", "serum", "blood", "level", "levels", "count", "ratio", "urine", "test", "fasting", "random", "free")
+    private val SAYS_HIGH = Regex("""\b(above|high|higher|elevated|raised|increased|exceeds?)\b""")
+    private val SAYS_LOW = Regex("""\b(below|low|lower|decreased|reduced|deficien\w*)\b""")
+    private val SAYS_NORMAL = Regex("""\b(normal|within|healthy|fine|in range)\b""")
+    /**
+     * Second guard after the number check: a sentence that calls a result high, low or normal against
+     * what the report says is removed. Returns null when half or more of the answer had to go.
+     */
+    fun factCheck(answer: String): String? {
+        val labs = eval.labs.map { l ->
+            val names = Regex("[a-z0-9]{3,}").findAll(l.t.label.lowercase()).map { it.value }.filter { it !in GENERIC }.toSet() + l.t.key
+            val actual = if (l.level == "mid" || l.level == "high") (if (l.dir < 0) -1 else 1) else 0
+            names to actual
+        }
+        val sentences = Regex("""(?<=[.!?])\s+""").split(answer.trim()).filter { it.isNotBlank() }
+        val kept = sentences.filter { sen ->
+            val low = sen.lowercase()
+            labs.filter { (names, _) -> names.any { Regex("\\b${Regex.escape(it)}\\b").containsMatchIn(low) } }.all { (_, actual) ->
+                when {
+                    SAYS_HIGH.containsMatchIn(low) && !SAYS_LOW.containsMatchIn(low) -> actual == 1
+                    SAYS_LOW.containsMatchIn(low) && !SAYS_HIGH.containsMatchIn(low) -> actual == -1
+                    SAYS_NORMAL.containsMatchIn(low) && !SAYS_HIGH.containsMatchIn(low) && !SAYS_LOW.containsMatchIn(low) -> actual == 0
+                    else -> true
+                }
+            }
+        }
+        return if (kept.isEmpty() || kept.size * 2 <= sentences.size) null else kept.joinToString(" ")
+    }
+
+    private fun askModel(q: String, fallback: String? = null) {
         thinking = true
-        val langName = Data.langs.firstOrNull { it.code == lang }?.en ?: "English"
-        val f = facts()
+        val english = lang.startsWith("en")
+        // the on-device models write reliable English only, so in other languages Organa answers in
+        // that language first and the reworded English note follows, labelled
+        if (!english) say(fallback ?: summary().joinToString(" "))
+        val (note, must) = draft(q)
+        if (!chatPack) { thinking = false; say(note); return }
         viewModelScope.launch {
-            val a = withContext(Dispatchers.Default) { ChatPack.ask(getApplication(), q, f, langName) }
+            val a = withContext(Dispatchers.Default) { ChatPack.reword(getApplication(), note) }
             thinking = false
-            if (a.text != null) say(a.text, byModel = true)
-            else say(I18n.t(lang, "noparse"))
+            // keep the rewrite only if it still names every out-of-range test and gets no status wrong
+            val checked = a.text?.takeIf { t -> must.all { v -> Regex("(?<![0-9.])${Regex.escape(v)}(?![0-9])").containsMatchIn(t) } && !addsAlarm(t, note) && numbersStayPut(t, note) }?.let { factCheck(it) }
+            aiNote = when {
+                a.text == null && a.why != "no model" -> "The on-device AI's wording was not used (${a.why}), so this is Organa's own answer."
+                a.text != null && checked == null -> "The on-device AI dropped or changed a result, so this is Organa's own answer."
+                else -> null
+            }
+            val text = checked ?: note
+            if (english) say(text, byModel = checked != null) else chat += Msg(false, text, checked != null)
+        }
+    }
+
+    private val ALARM = Regex("""\b(very|extremely|severe|serious|critical|crucial|urgent|urgently|struggling|danger\w*|alarming|failure|high risk|emergency|life)\b""")
+    private val REASSURE_OR_DIAGNOSE = Regex("""\b(diagnos\w*|you have|has diabetes|have diabetes|disease|cancer|properly|optimally|good indication|healthy|nothing to worry|no need)\b""")
+    private val STOP = setOf("the", "and", "with", "your", "you", "this", "that", "which", "are", "was", "for", "from", "organa", "model", "estimates", "normal", "range", "above", "below", "level", "levels", "note")
+    private fun words(s: String) = Regex("[a-z]{3,}").findAll(s.lowercase()).map { it.value.take(5) }.filter { it !in STOP }.toSet()
+
+    /** The rewrite may not sound worse, or more reassuring, than Organa's note, and may not diagnose. */
+    private fun addsAlarm(text: String, note: String): Boolean {
+        val n = note.lowercase(); val t = text.lowercase()
+        return ALARM.findAll(t).any { it.value !in n } || REASSURE_OR_DIAGNOSE.findAll(t).any { it.value !in n }
+    }
+
+    /** Each number in the rewrite must sit with the same test or model it sits with in the note. */
+    private fun numbersStayPut(text: String, note: String): Boolean {
+        val split = Regex("""(?<=[.!?])\s+""")
+        val noteSentences = split.split(note)
+        val num = Regex("""\d+(?:\.\d+)?""")
+        return split.split(text).all { sen ->
+            num.findAll(sen).all { m ->
+                val homes = noteSentences.filter { ns -> num.findAll(ns).any { it.value == m.value } }
+                homes.isEmpty() || homes.any { ns -> (words(ns) intersect words(sen)).isNotEmpty() }
+            }
         }
     }
 
     fun importPack(uri: android.net.Uri) {
         packBusy = "Copying the model into Organa…"
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) { runCatching { ChatPack.import(getApplication(), uri) }.isSuccess }
-            chatPack = ok && ChatPack.installed(getApplication())
-            packBusy = if (chatPack) null else "That file could not be used. Pick a MediaPipe .task model."
+            val r = withContext(Dispatchers.IO) { runCatching { ChatPack.import(getApplication(), uri) } }
+            chatPack = ChatPack.installed(getApplication()) || ChatPack.nanoReady
+            packBusy = if (r.isSuccess) null else "That file could not be used (${r.exceptionOrNull()?.message ?: "error"}). Pick the organa-qwen2.5-0.5b-q8.task file, or another MediaPipe .task model."
         }
     }
-    fun removePack() { ChatPack.remove(getApplication()); chatPack = false }
+    fun removePack() { ChatPack.remove(getApplication()); chatPack = ChatPack.nanoReady }
+    var aiNote by mutableStateOf<String?>(null)
+    val aiTier get() = ChatPack.tier(getApplication())
+    init { viewModelScope.launch(Dispatchers.Default) { if (ChatPack.probeNano(getApplication())) chatPack = true } }
 
     fun summary(): List<String> {
         val labs = eval.labs; val t = eval.triage

@@ -51,7 +51,7 @@ object Data {
     fun canon(values: Map<String, Double>): Map<String, Double> =
         values.mapValues { (k, v) -> v * (test[k]?.units?.firstOrNull()?.second ?: 1.0) }
 
-    fun load(ctx: Context) {
+    @Synchronized fun load(ctx: Context) {
         if (ready) return
         fun read(name: String) = ctx.assets.open(name).bufferedReader(Charsets.UTF_8).use { it.readText() }
 

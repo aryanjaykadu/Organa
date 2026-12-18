@@ -1,7 +1,12 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// Release key lives in android/keystore/ (git-ignored). Without it, release builds fall back to debug signing.
+val keyProps = Properties().apply { rootProject.file("keystore/keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
 
 android {
     namespace = "com.organa.app"
@@ -13,17 +18,25 @@ android {
         applicationId = "com.organa.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "1.0.0"
         // 64-bit phones (all since ~2019) and the 64-bit emulator; keeps the APK small
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    }
+
+    signingConfigs {
+        if (keyProps.isNotEmpty()) create("release") {
+            storeFile = rootProject.file(keyProps.getProperty("storeFile"))
+            storePassword = keyProps.getProperty("storePassword")
+            keyAlias = keyProps.getProperty("keyAlias")
+            keyPassword = keyProps.getProperty("keyPassword")
+        }
     }
 
     buildTypes {
         release {
             optimization { enable = false }
-            // Debug signing so the release APK can be installed for testing. Use a real key for the Play Store.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     buildFeatures { compose = true }
@@ -57,6 +70,8 @@ dependencies {
     implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
     // optional on-device language model (the model file itself is imported by the user)
     implementation("com.google.mediapipe:tasks-genai:0.10.24")
+    // Gemini Nano through Android AICore, on phones that have it (Pixel 10 and newer flagships)
+    implementation("com.google.mlkit:genai-prompt:1.0.0")
 
     // liquid glass surfaces (Kyant0/AndroidLiquidGlass, Apache-2.0)
     implementation("io.github.kyant0:backdrop:2.0.2")

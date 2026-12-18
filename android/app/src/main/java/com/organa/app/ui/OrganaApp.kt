@@ -2,7 +2,10 @@ package com.organa.app.ui
 
 import androidx.compose.ui.draw.clip
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -36,7 +39,11 @@ fun OrganaApp() {
         Box(Modifier.fillMaxSize().background(Ink.paper)) {
             // everything on the page is recorded into the backdrop, so the glass bar can refract it
             Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
-                Crossfade(targetState = s.tab, label = "tab") { tab ->
+                AnimatedContent(targetState = s.tab, label = "tab", transitionSpec = {
+                    val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                    (slideInHorizontally(spring(dampingRatio = 0.82f, stiffness = 340f)) { it / 5 * dir } + fadeIn(tween(220)) + scaleIn(spring(stiffness = 340f), initialScale = 0.97f)) togetherWith
+                        (slideOutHorizontally(tween(200)) { -it / 8 * dir } + fadeOut(tween(160)))
+                }) { tab ->
                     when (tab) {
                         Tab.Home -> HomeScreen(s)
                         Tab.Report -> ReportScreen(s)
@@ -54,21 +61,31 @@ fun OrganaApp() {
 
 @Composable
 private fun GlassBar(s: AppState, modifier: Modifier) {
+    val haptic = rememberHaptics()
     val sevDot = s.eval.triage.sev.let { if (it == "emergency" || it == "urgent") Ink.roseDeep else null }
-    Row(
+    val tabs = listOf(Tab.Home to "Home", Tab.Report to "Report", Tab.Talk to "Talk", Tab.Care to "Care")
+    // the lit pill slides between tabs on a spring and stretches a little while moving, like a drop of liquid
+    val pos by animateFloatAsState(s.tab.ordinal.toFloat(), spring(dampingRatio = 0.68f, stiffness = 420f), label = "pill")
+    val stretch = 1f + 0.35f * kotlin.math.abs(pos - kotlin.math.round(pos)) * 2f
+    BoxWithConstraints(
         modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().height(68.dp)
             .glass(RoundedCornerShape(34.dp)).padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        listOf(Tab.Home to "Home", Tab.Report to "Report", Tab.Talk to "Talk", Tab.Care to "Care").forEach { (tab, label) ->
-            val on = s.tab == tab
-            Box(Modifier.weight(1f).fillMaxHeight().padding(vertical = 8.dp, horizontal = 3.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(if (on) Ink.lavender.copy(alpha = 0.85f) else androidx.compose.ui.graphics.Color.Transparent)
-                .clickable { s.tab = tab }, contentAlignment = Alignment.Center) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) Ink.ink else Ink.soft)
-                    if (tab == Tab.Care && sevDot != null) { Spacer(Modifier.width(5.dp)); Box(Modifier.size(7.dp).background(sevDot, CircleShape)) }
+        val w = maxWidth / tabs.size
+        Box(Modifier.offset(x = w * pos).width(w).fillMaxHeight().padding(vertical = 8.dp, horizontal = 3.dp)
+            .graphicsLayer { scaleX = stretch; scaleY = 2f - stretch.coerceAtMost(1.15f) }
+            .clip(RoundedCornerShape(24.dp)).background(Ink.lavender.copy(alpha = 0.9f)))
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            tabs.forEach { (tab, label) ->
+                val on = s.tab == tab
+                val c by animateColorAsState(if (on) Ink.ink else Ink.soft, label = "c")
+                Box(Modifier.weight(1f).fillMaxHeight().padding(vertical = 8.dp, horizontal = 3.dp).pressScale(0.9f)
+                    .clip(RoundedCornerShape(24.dp))
+                    .clickable { if (s.tab != tab) { haptic.segment(); s.tab = tab } }, contentAlignment = Alignment.Center) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, style = MaterialTheme.typography.labelLarge, color = c)
+                        if (tab == Tab.Care && sevDot != null) { Spacer(Modifier.width(5.dp)); Box(Modifier.size(7.dp).background(sevDot, CircleShape)) }
+                    }
                 }
             }
         }

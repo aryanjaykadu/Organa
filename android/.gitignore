@@ -6,3 +6,6 @@ local.properties
 *.iml
 .kotlin/
 captures/
+
+# release signing key: keep a private backup, never commit
+keystore/

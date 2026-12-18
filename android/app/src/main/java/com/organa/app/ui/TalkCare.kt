@@ -23,6 +23,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.animation.core.*
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
@@ -46,7 +50,15 @@ fun TalkScreen(s: AppState) {
     val ctx = LocalContext.current
     var typed by remember { mutableStateOf("") }
     var packs by remember { mutableStateOf(false) }
-    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) listen(s) else s.note = "Microphone permission is off. You can type instead." }
+    val screen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { s.hear(it) }
+    }
+    val haptic = rememberHaptics()
+    val openScreen: () -> Unit = {
+        try { screen.launch(s.listener.intent(s.lang)) }
+        catch (_: Exception) { s.note = "This phone has no speech recogniser. Install Speech Services by Google from the Play Store, or type instead." }
+    }
+    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) listen(s, openScreen) else s.note = "Microphone permission is off. You can type instead." }
     val list = rememberLazyListState()
     LaunchedEffect(Unit) { if (s.chat.isEmpty()) s.chooseLang(s.lang) }
     LaunchedEffect(s.chat.size) { if (s.chat.isNotEmpty()) list.animateScrollToItem(s.chat.size - 1) }
@@ -67,16 +79,26 @@ fun TalkScreen(s: AppState) {
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(s.chat) { m ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.fromMe) Arrangement.End else Arrangement.Start) {
-                    Column(Modifier.widthIn(max = 300.dp).background(if (m.fromMe) Ink.lavender else Ink.card, RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                val pop = remember { androidx.compose.animation.core.Animatable(0f) }
+                LaunchedEffect(Unit) { pop.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 420f)) }
+                Row(Modifier.fillMaxWidth().graphicsLayer {
+                    alpha = pop.value.coerceIn(0f, 1f); translationY = (1 - pop.value) * 40f
+                    scaleX = 0.9f + 0.1f * pop.value; scaleY = scaleX
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (m.fromMe) 1f else 0f, 1f)
+                }, horizontalArrangement = if (m.fromMe) Arrangement.End else Arrangement.Start) {
+                    val shape = RoundedCornerShape(22.dp, 22.dp, if (m.fromMe) 6.dp else 22.dp, if (m.fromMe) 22.dp else 6.dp)
+                    Column(Modifier.widthIn(max = 300.dp)
+                        .then(if (m.fromMe) Modifier.background(Brush.linearGradient(listOf(Ink.lavender, Ink.sky)), shape) else Modifier.card(Ink.card, shape))
+                        .padding(horizontal = 14.dp, vertical = 10.dp)) {
                         Text(m.text, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content))
-                        if (m.byModel) Text("Worded by the on-device language model from your report; numbers checked.", style = MaterialTheme.typography.labelSmall, color = Ink.soft, modifier = Modifier.padding(top = 4.dp))
+                        if (m.byModel) Text(if (s.lang.startsWith("en")) "Worded by on-device AI from your report, offline. Numbers checked." else "On-device AI, in English: the offline model writes English only. Numbers checked.", style = MaterialTheme.typography.labelSmall, color = Ink.soft, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
             }
-            if (s.thinking) item { Text("Thinking on this phone…", style = MaterialTheme.typography.bodyLarge, color = Ink.soft) }
+            if (s.thinking) item { TypingDots("Thinking on this phone") }
             if (s.listener.listening) item { Text(s.listener.partial.ifEmpty { "Listening…" }, style = MaterialTheme.typography.bodyLarge, color = Ink.soft) }
         }
+        s.aiNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.soft, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) }
         s.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.roseDeep, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) }
         Row(Modifier.padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(value = typed, onValueChange = { typed = it }, modifier = Modifier.weight(1f), singleLine = true, placeholder = { Text("Or type here") },
@@ -85,8 +107,9 @@ fun TalkScreen(s: AppState) {
                 keyboardActions = KeyboardActions(onSend = { if (typed.isNotBlank()) { s.hear(typed); typed = "" } }),
                 trailingIcon = { if (typed.isNotBlank()) TextButton(onClick = { s.hear(typed); typed = "" }) { Text("Send") } })
             Spacer(Modifier.width(10.dp))
-            MicButton(s.listener.listening) {
-                if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen(s) else mic.launch(Manifest.permission.RECORD_AUDIO)
+            MicButton(s.listener.listening, s.listener.level) {
+                haptic.tick()
+                if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen(s, openScreen) else mic.launch(Manifest.permission.RECORD_AUDIO)
             }
         }
         TextButton(onClick = { s.readAloud() }, modifier = Modifier.padding(horizontal = 10.dp)) { Text("Read my report aloud") }
@@ -94,20 +117,41 @@ fun TalkScreen(s: AppState) {
     if (packs) LanguagePacks(s) { packs = false }
 }
 
-private fun listen(s: AppState) {
+private fun listen(s: AppState, openScreen: () -> Unit) {
     s.speaker.stop(); s.note = null
-    if (!s.listener.available) { s.note = "This phone has no speech recogniser. Install Google or Speech Services from the Play Store, or type instead."; return }
-    s.listener.start(s.lang, onText = { s.hear(it) }, onError = { s.note = it })
+    s.listener.start(s.lang, onText = { s.hear(it) }, onError = { s.note = it }, useScreen = openScreen)
 }
 
 @Composable
-private fun MicButton(on: Boolean, onClick: () -> Unit) {
-    Box(Modifier.size(58.dp).clip(CircleShape).background(if (on) Ink.roseDeep else Ink.lavenderDeep).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(26.dp)) {
-            val w = size.width; val h = size.height
-            drawRoundRect(Color.White, Offset(w * 0.33f, 0f), Size(w * 0.34f, h * 0.62f), CornerRadius(w * 0.17f))
-            drawArc(Color.White, 0f, 180f, false, Offset(w * 0.16f, h * 0.22f), Size(w * 0.68f, h * 0.56f), style = Stroke(width = w * 0.08f))
-            drawLine(Color.White, Offset(w / 2, h * 0.78f), Offset(w / 2, h * 0.96f), strokeWidth = w * 0.08f)
+private fun TypingDots(label: String) {
+    val t by rememberInfiniteTransition(label = "dots").animateFloat(0f, 3f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "t")
+    Row(Modifier.card(Ink.card, RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        repeat(3) { i ->
+            val k = (1f - kotlin.math.abs(((t - i + 3f) % 3f) - 1f)).coerceIn(0f, 1f)
+            Box(Modifier.padding(end = 5.dp).size(8.dp).graphicsLayer { translationY = -6f * k; alpha = 0.35f + 0.65f * k }.background(Ink.lavenderDeep, CircleShape))
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = Ink.soft)
+    }
+}
+
+@Composable
+private fun MicButton(on: Boolean, level: Float, onClick: () -> Unit) {
+    val lv by animateFloatAsState(if (on) level else 0f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "lv")
+    val breathe by rememberInfiniteTransition(label = "b").animateFloat(0f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Reverse), label = "br")
+    val bg by animateColorAsState(if (on) Ink.roseDeep else Ink.lavenderDeep, label = "bg")
+    Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+        if (on) Canvas(Modifier.fillMaxSize()) {
+            drawCircle(bg.copy(alpha = 0.16f), size.minDimension / 2 * (0.78f + 0.22f * maxOf(lv, breathe * 0.4f)))
+            drawCircle(bg.copy(alpha = 0.22f), size.minDimension / 2 * (0.7f + 0.14f * lv))
+        }
+        Box(Modifier.size(58.dp).pressScale(0.88f).clip(CircleShape).background(bg).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(26.dp)) {
+                val w = size.width; val h = size.height
+                drawRoundRect(Color.White, Offset(w * 0.33f, 0f), Size(w * 0.34f, h * 0.62f), CornerRadius(w * 0.17f))
+                drawArc(Color.White, 0f, 180f, false, Offset(w * 0.16f, h * 0.22f), Size(w * 0.68f, h * 0.56f), style = Stroke(width = w * 0.08f))
+                drawLine(Color.White, Offset(w / 2, h * 0.78f), Offset(w / 2, h * 0.96f), strokeWidth = w * 0.08f)
+            }
         }
     }
 }
@@ -138,15 +182,16 @@ private fun LanguagePacks(s: AppState, close: () -> Unit) {
                 }
                 OutlinedButton(onClick = { installVoiceData(ctx) }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Install voices") }
                 Spacer(Modifier.height(14.dp))
-                Text("Chat model (optional)", style = MaterialTheme.typography.titleSmall)
-                Text("Lets Organa answer free questions about your report, in your language, with no internet. It only sees your results, and an answer that mentions a number not in your report is thrown away. Download a MediaPipe .task model yourself (for example Gemma 3 1B int4, about 550 MB, from Kaggle or Hugging Face after accepting its licence), then pick the file here.",
-                    style = MaterialTheme.typography.bodySmall)
+                Text("On-device AI", style = MaterialTheme.typography.titleSmall)
+                Text("Now answering: ${s.aiTier.label}.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp))
+                Text("Organa has no internet access at all. Phones with Gemini Nano use it automatically. On any other phone, add a free model once: copy organa-qwen2.5-1.5b-q8.task (1.6 GB, best answers, phones with 6 GB RAM or more) or organa-qwen2.5-0.5b-q8.task (547 MB, any phone) to this phone, then pick it here. Both are Qwen2.5, Apache-2.0. The model only sees your results, and Organa checks every answer against your report before showing it.",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
                 val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) s.importPack(uri) }
                 s.packBusy?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.soft, modifier = Modifier.padding(top = 4.dp)) }
-                if (s.chatPack) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                    Text("Installed (${com.organa.app.engine.ChatPack.sizeMb(ctx)} MB)", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                if (com.organa.app.engine.ChatPack.installed(ctx)) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                    Text("${com.organa.app.engine.ChatPack.modelName(ctx)} (${com.organa.app.engine.ChatPack.sizeMb(ctx)} MB)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                     TextButton(onClick = { s.removePack() }) { Text("Remove") }
-                } else OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, enabled = s.packBusy?.startsWith("Copying") != true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Choose model file") }
+                } else OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, enabled = s.packBusy?.startsWith("Copying") != true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Add model file") }
             }
         })
 }
@@ -193,7 +238,8 @@ fun CareScreen(s: AppState) {
                 OutlinedButton(onClick = { findNearby(ctx, spec.search) }, shape = RoundedCornerShape(14.dp)) { Text("Find a ${spec.label.substringBefore(" /").lowercase()} nearby") }
             }
         }
+        NearMe(s)
         if (t.sev == "empty") Button(onClick = { s.scanning = true }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(18.dp)) { Text("Scan a report") }
-        Text("Organa does not see your location: the map app does the search. Emergency numbers: 108 ambulance, 112 all emergencies.", style = MaterialTheme.typography.bodySmall)
+        Text("Your location stays on this phone. Emergency numbers: 108 ambulance, 112 all emergencies.", style = MaterialTheme.typography.bodySmall)
     }
 }

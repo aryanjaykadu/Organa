@@ -22,7 +22,7 @@ object LineReader {
     var confidence = 0.6; private set
     var ready = false; private set
 
-    fun load(ctx: Context) {
+    @Synchronized fun load(ctx: Context) {
         if (ready) return
         val j = JSONObject(ctx.assets.open("reader.json").bufferedReader().readText())
         val c = j.getJSONArray("classes"); classes = List(c.length()) { c.getString(it) }

@@ -83,9 +83,12 @@ private val type = Typography(
     labelMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Ink.ink),
 )
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun OrganaTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
+    // Material 3 Expressive: springy motion scheme for every component (buttons, chips, dialogs, indicators)
+    androidx.compose.material3.MaterialExpressiveTheme(
+        motionScheme = androidx.compose.material3.MotionScheme.expressive(),
         colorScheme = lightColorScheme(
             primary = Ink.lavenderDeep, onPrimary = Color.White, primaryContainer = Ink.lavender, onPrimaryContainer = Ink.ink,
             secondary = Ink.skyDeep, secondaryContainer = Ink.sky, background = Ink.paper, onBackground = Ink.ink,

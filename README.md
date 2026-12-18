@@ -34,9 +34,19 @@ It needs no install. Everything works offline except *Care near me* (OpenStreetM
 
 ## Android app
 A native app in `android/` (Kotlin, Jetpack Compose) that runs the same engine on the phone, with no server and no account.
-- **Read a report with the camera.** CameraX takes the photo and ML Kit reads it on the device (Latin and Devanagari). The lines are rebuilt into table rows, then matched to the 49 tests. Any name it doesn't know can be taught once; Organa remembers it on the phone.
-- **Two-way voice in 12 Indian languages.** Android speech recognition is set to prefer offline; under *Language packs* you can see which languages work without internet and download the speech pack (Android 13+). Replies are spoken by the phone's text-to-speech voices.
+- **Read a report with the camera.** CameraX takes the photo; a quick check refuses blurred or dark photos before reading (variance of the Laplacian, mean brightness). ML Kit reads the text on the device (Latin, plus Devanagari for rows written in it). The reader then:
+  - finds the page's slant by trying angles from −8° to +8° and keeping the one that lines the text up into the most table rows, so tilted photos keep each value on its own row;
+  - joins a test name printed alone on a line to the numbers on the next line;
+  - finds the *Result* / *Observed value* column and takes the number under it, so a reference range printed before the result is never read as the result; skips ranges, "< 100" bounds, the "2" in "2 hour" and the ends of broken ranges;
+  - when the printed unit gives a value no body produces (often a misread "µg" as "Hg"), uses the unit that fits; still-impossible values are flagged on the review screen, unticked, with the printed row they came from.
+
+  Names it doesn't know can be taught once; Organa remembers them on the phone. **Accuracy on photographed reports** (`tools/make_scan_bench.py`: 4 table layouts, 10 fonts, tilt up to 4.5°, perspective, uneven light, blur, noise, JPEG; read on the phone by the app's own pipeline, scored by `tools/score_scan_bench.py`): 91.5% of 950 values read exactly right on 80 held-out photos (2.1% missed); still-impossible values are flagged, not silently added. On the tuning set it went from 65% to 89.5% with the slant search.
+- **Two-way voice in 12 Indian languages.** The microphone tries the phone's on-device recogniser first (fully offline, Android 12+), then the default recogniser, then the system voice-typing screen, so it always works on a phone that has any speech service. Rings around the microphone follow your voice. Under *Language packs* you can see which languages work without internet and download the speech pack (Android 13+). Replies are spoken by the phone's text-to-speech voices; a reply asked for while the voice engine is still starting is spoken once it is ready.
+- **Care near you, offline.** With location permission, GPS gives your position (no internet needed) and Organa lists the nearest hospitals, clinics, labs and specialists from 96,819 places in India bundled in the app (OpenStreetMap, 1.7 MB): distance, direction, a radar view, *Call* and *Directions* (opens your map app). Specialists are matched on OSM's speciality tag or a telling name, with hospitals as the fallback. Your position never leaves the phone.
+- **Questions for your doctor and a shareable summary.** Built from what is actually off in the report, read aloud or sent through the phone's share sheet.
+- **Track over time.** Save a report; next time each value shows whether it moved toward or away from its range, and the on-device AI is told the trend too.
 - **The same models.** The 12 organ models, reference ranges, eGFR, FIB-4, PCE, PhenoAge and severity triage are ported to Kotlin and read the same data as the website. `node tools/export_mobile_assets.mjs` re-exports that data into `android/app/src/main/assets/`.
+- **Motion and haptics.** Material 3 Expressive motion scheme, spring transitions between tabs, a liquid pill that stretches as it slides, screens that rise in one card at a time, tubes that fill and ripple, press-to-sink buttons, a typing indicator, and haptic ticks, confirms and warnings (no vibration permission needed).
 - **Liquid glass bar.** The bottom bar uses [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) (Apache-2.0): it blurs on Android 12+ and refracts on Android 13+, with a plain frosted fallback on older phones.
 
 The models were trained on public datasets and run on the phone. They do not retrain on your data.
@@ -67,7 +77,12 @@ Both need the raw downloads in `data/raw/` (see Data below). The BodyParts3D zip
 - **Conformal answers.** Each organ model also gives yes, no, or "can't tell from these tests", using class-conditional split conformal prediction (alpha 0.10). On people it never saw, each yes and no was right at least 90% of the time for both those with and without the condition.
 - **Bigger models, checked.** `tools/benchmark.py` re-runs every model against XGBoost, a per-organ neural net and a multi-task net on the same folds with paired bootstrap CIs. None beat logistic regression by a margin that matters, so logistic regression stays, and its contributions are exact Shapley values.
 - **Learned report reader.** A character n-gram logistic regression (49 tests plus "ignore this line", int8 weights) reads report line names. On held-out real-style lines it gets 98% right against 79% for the hand-written patterns, and the patterns remain as the fallback when it is unsure. `web/reader.js`, `LineReader.kt`.
-- **Optional chat model (Android).** Import a MediaPipe `.task` model (for example Gemma 3 1B int4) under Talk, Language packs. It answers free questions using only this person's results, and an answer that mentions a number not in the report is discarded. Not bundled; the model's licence must be accepted by the user.
+- **On-device AI, fully offline (Android).** The app has no internet permission at all (removed in the manifest, so not even a library can go online). Every step runs on the phone: camera text recognition (ML Kit, bundled), the learned line reader, the organ models, conformal answers and next best test. Free questions in Talk go to a language model on the phone, in tiers:
+  1. Gemini Nano through Android AICore, used automatically on phones that have it.
+  2. Otherwise a free open model added once, run with MediaPipe LLM Inference on the CPU: `organa-qwen2.5-1.5b-q8.task` (Qwen2.5-1.5B-Instruct, 1.6 GB, best answers, phones with 6 GB RAM or more) or `organa-qwen2.5-0.5b-q8.task` (Qwen2.5-0.5B-Instruct, 547 MB, any phone). Both Apache-2.0, from [litert-community](https://huggingface.co/litert-community). Copy one to the phone and pick it under Talk, Language packs.
+  3. Otherwise Organa's own rule-based answers.
+
+  Organa writes every answer itself from the report: the results the question is about, Organa's note on each out-of-range one, and the matching organ models with their conformal verdicts. The language model's only job is to reword that note in plainer English. Its rewrite is shown only if it passes every check: each out-of-range value is still there, no number that is not in the note, each number stays with the same test or model, no result's status changes, and no added alarm, reassurance or diagnosis. Otherwise Organa's own note is shown, so the answer is always correct even when the model is not. The model writes reliable English only, so in other languages Organa answers in that language first and adds the English version, labelled. The litert-community Qwen file embeds a chat template with literal `\n` characters that sends the model into loops, so Organa sets the template itself.
 
 ## What's inside
 | Path | What it is |
@@ -125,6 +140,7 @@ Put these in `data/raw/` to rebuild:
 - NHANES (2005–2023): US CDC / National Center for Health Statistics, public domain. Analyses are unweighted.
 - pdf.js: Mozilla, Apache-2.0 (`web/lib/pdfjs/`).
 - three.js: MIT licence.
+- Android "near you" places: © OpenStreetMap contributors, ODbL 1.0, fetched from the Overpass API and packed by `tools/pack_facilities.py` (`android/app/src/main/assets/places.tsv.gz`).
 - Leaflet 1.9.4: BSD-2-Clause (`web/lib/leaflet/`). Map data © OpenStreetMap contributors, ODbL; place search via Nominatim and the Overpass API.
 - Voice: the browser's Web Speech API (SpeechRecognition / speechSynthesis).
 - Fonts: Young Serif (Bryan Kirschen) and Atkinson Hyperlegible (Braille Institute), SIL Open Font License 1.1 (`web/assets/fonts/`).
