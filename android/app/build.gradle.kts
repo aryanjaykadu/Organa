@@ -9,6 +9,8 @@ plugins {
 val keyProps = Properties().apply { rootProject.file("keystore/keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
 
 android {
+    // the speech engine's native libraries are stored compressed: the APK is ~40 MB smaller (Android unpacks them once on install)
+    packaging { jniLibs { useLegacyPackaging = true } }
     namespace = "com.organa.app"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }

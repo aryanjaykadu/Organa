@@ -60,7 +60,7 @@ fun TalkScreen(s: AppState) {
     }
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) listen(s, openScreen) else s.note = "Microphone permission is off. You can type instead." }
     val list = rememberLazyListState()
-    LaunchedEffect(Unit) { if (s.chat.isEmpty()) s.chooseLang(s.lang) }
+    LaunchedEffect(Unit) { if (s.chat.isEmpty()) s.chooseLang(s.lang); s.listener.preload() }
     LaunchedEffect(s.chat.size) { if (s.chat.isNotEmpty()) list.animateScrollToItem(s.chat.size - 1) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = 104.dp)) {
@@ -96,7 +96,8 @@ fun TalkScreen(s: AppState) {
                 }
             }
             if (s.thinking) item { TypingDots("Thinking on this phone") }
-            if (s.listener.listening) item { Text(s.listener.partial.ifEmpty { "Listening…" }, style = MaterialTheme.typography.bodyLarge, color = Ink.soft) }
+            if (s.listener.listening) item { Text(s.listener.partial.ifEmpty { if (s.listener.own) "Listening on this phone… tap the microphone when you are done" else "Listening…" }, style = MaterialTheme.typography.bodyLarge, color = Ink.soft) }
+            if (s.listener.decoding) item { TypingDots("Understanding your voice on this phone") }
         }
         s.aiNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.soft, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) }
         s.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.roseDeep, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) }
@@ -112,7 +113,10 @@ fun TalkScreen(s: AppState) {
                 if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen(s, openScreen) else mic.launch(Manifest.permission.RECORD_AUDIO)
             }
         }
-        TextButton(onClick = { s.readAloud() }, modifier = Modifier.padding(horizontal = 10.dp)) { Text("Read my report aloud") }
+        Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { s.readAloud() }) { Text("Read my report aloud") }
+            if (!s.speechPack) TextButton(onClick = { packs = true }) { Text("Listen without Google") }
+        }
     }
     if (packs) LanguagePacks(s) { packs = false }
 }
@@ -165,7 +169,18 @@ private fun LanguagePacks(s: AppState, close: () -> Unit) {
         title = { Text("Language packs") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("With a pack installed, listening and speaking work with no internet. Voices are installed in Android's text-to-speech settings.", style = MaterialTheme.typography.bodySmall)
+                Text("Organa's own speech model", style = MaterialTheme.typography.titleSmall)
+                Text(if (s.speechPack) "Installed (${com.organa.app.engine.SpeechPack.sizeMb(ctx)} MB). Listening in all 12 languages happens inside Organa, with no Google service and no internet."
+                    else "Add it once and Organa understands all 12 languages itself, with no Google service and no internet: copy organa-speech-omnilingual.zip (350 MB, Meta Omnilingual ASR, Apache-2.0) to this phone, then pick it here.",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
+                val pickSpeech = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) s.importSpeech(uri) }
+                s.speechBusy?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.soft, modifier = Modifier.padding(top = 4.dp)) }
+                if (s.speechPack) TextButton(onClick = { s.removeSpeech() }) { Text("Remove speech model") }
+                else OutlinedButton(onClick = { pickSpeech.launch(arrayOf("*/*")) }, enabled = s.speechBusy?.startsWith("Copying") != true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Add speech model") }
+                Spacer(Modifier.height(14.dp))
+                Text("Phone's own recogniser and voices", style = MaterialTheme.typography.titleSmall)
+                Text(if (s.speechPack) "Not used for listening while Organa's speech model is installed. Spoken replies use the phone's voices, which work offline once installed."
+                    else "Used for listening until Organa's speech model is added. Voices are installed in Android's text-to-speech settings.", style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(8.dp))
                 Data.langs.forEach { l ->
                     val p = status[l.code]
@@ -173,11 +188,11 @@ private fun LanguagePacks(s: AppState, close: () -> Unit) {
                         Column(Modifier.weight(1f)) {
                             Text("${l.name}  ${if (l.name != l.en) l.en else ""}", style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                (when { p == null -> "Checking listening…"; !p.known -> "Listening: uses the phone's recogniser"; p.installed -> "Listening: offline pack installed"; p.downloadable -> "Listening: pack available"; else -> "Listening: online only" }) +
+                                (when { s.speechPack -> "Listening: Organa's own model"; p == null -> "Checking listening…"; !p.known -> "Listening: uses the phone's recogniser"; p.installed -> "Listening: offline pack installed"; p.downloadable -> "Listening: pack available"; else -> "Listening: online only" }) +
                                     if (s.speaker.has(l.code)) ". Voice installed" else ". No voice yet",
                                 style = MaterialTheme.typography.bodySmall)
                         }
-                        if (p != null && p.downloadable && !p.installed) TextButton(onClick = { s.listener.downloadPack(l.code) }) { Text("Get") }
+                        if (!s.speechPack && p != null && p.downloadable && !p.installed) TextButton(onClick = { s.listener.downloadPack(l.code) }) { Text("Get") }
                     }
                 }
                 OutlinedButton(onClick = { installVoiceData(ctx) }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Install voices") }

@@ -285,6 +285,18 @@ class AppState(app: Application) : AndroidViewModel(app) {
             packBusy = if (r.isSuccess) null else "That file could not be used (${r.exceptionOrNull()?.message ?: "error"}). Pick the organa-qwen2.5-0.5b-q8.task file, or another MediaPipe .task model."
         }
     }
+    // Organa's own speech model (all 12 languages, on the phone)
+    var speechPack by mutableStateOf(com.organa.app.engine.SpeechPack.installed(app))
+    var speechBusy by mutableStateOf<String?>(null)
+    fun importSpeech(uri: android.net.Uri) {
+        speechBusy = "Copying the speech model into Organa… (about a minute)"
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { com.organa.app.engine.SpeechPack.import(getApplication(), uri); com.organa.app.engine.SpeechPack.load(getApplication()) ?: error("the model would not load") } }
+            speechPack = com.organa.app.engine.SpeechPack.installed(getApplication()) && r.isSuccess
+            speechBusy = if (r.isSuccess) "Ready. Tap the microphone and speak in any of the 12 languages." else "That file could not be used (${r.exceptionOrNull()?.message ?: "error"}). Pick organa-speech-omnilingual.zip."
+        }
+    }
+    fun removeSpeech() { com.organa.app.engine.SpeechPack.remove(getApplication()); speechPack = false; speechBusy = null }
     fun removePack() { ChatPack.remove(getApplication()); chatPack = ChatPack.nanoReady }
     var aiNote by mutableStateOf<String?>(null)
     val aiTier get() = ChatPack.tier(getApplication())

@@ -21,6 +21,10 @@ class MainActivity : ComponentActivity() {
 
     /** Bench mode: read the photos in files/bench and write what was read (tools/make_scan_bench.py). */
     private fun bench(i: android.content.Intent?) {
+        if (i?.getBooleanExtra("asrbench", false) == true) {
+            lifecycleScope.launch(Dispatchers.Default) { com.organa.app.engine.Data.load(applicationContext); com.organa.app.engine.SpeechBench.run(applicationContext) }
+            return
+        }
         if (i?.getBooleanExtra("bench", false) != true) return
         lifecycleScope.launch(Dispatchers.Default) {
             com.organa.app.engine.Data.load(applicationContext); com.organa.app.engine.LineReader.load(applicationContext)

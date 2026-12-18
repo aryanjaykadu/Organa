@@ -77,6 +77,28 @@ object VoiceParser {
         ready = true
     }
 
+    /** A test name heard with a letter or two wrong ("creatonine", "hemoglobn"): the closest English name, if it is close enough. */
+    private fun near(w: String): String? {
+        if (w.length < 5 || !w.all { it in 'a'..'z' }) return null
+        val most = if (w.length >= 8) 2 else 1
+        var best: String? = null; var bestD = most + 1; var tie = false
+        for ((k, v) in EN) {
+            if (' ' in k || kotlin.math.abs(k.length - w.length) > most) continue
+            val d = dist(w, k)
+            if (d < bestD) { bestD = d; best = v; tie = false } else if (d == bestD && v != best) tie = true
+        }
+        return if (bestD <= most && !tie) best else null
+    }
+    private fun dist(a: String, b: String): Int {
+        var prev = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            val cur = IntArray(b.length + 1); cur[0] = i
+            for (j in 1..b.length) cur[j] = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+            prev = cur
+        }
+        return prev[b.length]
+    }
+
     private val NUMW = Regex("""^\d+(?:\.\d+)?$""")
     private fun isNum(w: String) = NUMW.matches(w)
     private val INDIC = Regex("[ऀ-ൿ]")
@@ -105,6 +127,7 @@ object VoiceParser {
                     val en = low.subList(i, i + n).joinToString(" "); val nat = win.joinToString(" ")
                     val k = EN[en] ?: NAT[nat] ?: (if (INDIC.containsMatchIn(nat)) skel(win.joinToString("")).let { s -> if (s.length >= 3) SK[s] ?: SK[s.replace('C', 'S')] else null } else null)
                         ?: (if (n == 1 && nat.length >= 3) NAT.entries.firstOrNull { (w, _) -> w.length >= 3 && nat.startsWith(w) }?.value else null)
+                        ?: (if (n == 1) near(low[i]) else null)
                     if (k != null) hit = Triple(k, n, nat)
                 }
                 n--

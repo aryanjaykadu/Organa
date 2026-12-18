@@ -1,7 +1,13 @@
 package com.organa.app.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.Handler
+import android.os.Looper
 import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
@@ -15,7 +21,10 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import com.organa.app.engine.SpeechPack
 import java.util.Locale
+import kotlin.concurrent.thread
+import kotlin.math.sqrt
 
 /**
  * Spoken replies with the phone's own text-to-speech engine. Voices are offline once their data pack is installed.
@@ -69,17 +78,22 @@ class Speaker(ctx: Context) {
 }
 
 /**
- * Speech recognition. Order of tries: the phone's on-device recogniser (fully offline, Android 12+), then the
- * default recogniser, then the system's own voice-typing screen, which every Google phone has. Each step is
- * taken only when the one before cannot run, so the microphone always does something.
+ * Speech recognition. When Organa's own speech model is installed (SpeechPack: one model for all 12 languages),
+ * listening never leaves the app: the microphone is recorded here and the model turns it into text on the phone.
+ * Without it the order of tries is the phone's on-device recogniser, then the default recogniser, then the system's
+ * voice-typing screen, so the microphone always does something.
  */
 class Listener(private val ctx: Context) {
     var listening by mutableStateOf(false); private set
     var partial by mutableStateOf(""); private set
     var level by mutableFloatStateOf(0f); private set   // microphone loudness 0..1, for the animated rings
+    var decoding by mutableStateOf(false); private set  // Organa's own model is turning speech into text
     private var rec: SpeechRecognizer? = null
+    private val main = Handler(Looper.getMainLooper())
+    @Volatile private var stopNow = false
 
-    val available get() = SpeechRecognizer.isRecognitionAvailable(ctx) ||
+    val own get() = SpeechPack.installed(ctx)
+    val available get() = own || SpeechRecognizer.isRecognitionAvailable(ctx) ||
         (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx))
 
     fun intent(lang: String) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -93,11 +107,56 @@ class Listener(private val ctx: Context) {
         putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
     }
 
+    /** Warm the model up while the person is still looking at the screen. */
+    fun preload() { if (own) thread(name = "asr-load") { SpeechPack.load(ctx) } }
+
     /** [useScreen] is called when no in-app recogniser can run: the caller opens the system voice-typing screen. */
     fun start(lang: String, onText: (String) -> Unit, onError: (String) -> Unit, useScreen: () -> Unit) {
-        if (listening) { rec?.stopListening(); return }
+        if (decoding) return
+        if (listening) { stopNow = true; rec?.stopListening(); return }
+        if (own) { record(lang, onText, onError); return }
         val onDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)
         run(lang, onDevice, onText, onError, useScreen)
+    }
+
+    // ---------------------------------------------------------------- Organa's own recogniser
+    @SuppressLint("MissingPermission") // the Talk screen asks for the microphone before calling start()
+    private fun record(lang: String, onText: (String) -> Unit, onError: (String) -> Unit) {
+        val rate = 16000
+        val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val ar = try { AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, rate)) }
+            catch (_: Exception) { null }
+        if (ar == null || ar.state != AudioRecord.STATE_INITIALIZED) { ar?.release(); onError("The microphone is busy. Close other apps using it and try again."); return }
+        stopNow = false; listening = true; partial = ""
+        thread(name = "asr-record") {
+            val frame = ShortArray(rate / 20)          // 50 ms
+            val audio = FloatArray(rate * 20)          // at most 20 s
+            var n = 0; var heard = false; var quiet = 0; var noise = 0.0; var frames = 0
+            try {
+                ar.startRecording()
+                while (!stopNow && n + frame.size <= audio.size) {
+                    val got = ar.read(frame, 0, frame.size)
+                    if (got <= 0) break
+                    var sum = 0.0
+                    for (k in 0 until got) { val f = frame[k] / 32768f; audio[n + k] = f; sum += f * f }
+                    n += got; frames++
+                    val rms = sqrt(sum / got)
+                    if (frames <= 6) noise = maxOf(noise, rms)                   // first 0.3 s: the room
+                    level = (rms * 14).toFloat().coerceIn(0f, 1f)
+                    val loud = rms > maxOf(0.012, noise * 2.8)
+                    if (loud) { heard = true; quiet = 0 } else if (heard) quiet++
+                    if (heard && quiet >= 26) break                           // 1.3 s of quiet after speech
+                    if (!heard && frames >= 160) break                        // 8 s and nothing said
+                }
+            } catch (_: Exception) {}
+            runCatching { ar.stop() }; ar.release()
+            level = 0f; listening = false
+            if (!heard && !(stopNow && n > rate / 2)) { main.post { onError("I did not hear anything. Tap the microphone and speak a little closer.") }; return@thread }
+            decoding = true
+            val text = runCatching { SpeechPack.transcribe(ctx, audio.copyOf(n), lang) }.getOrDefault("")
+            decoding = false
+            main.post { if (text.isNotBlank()) onText(text) else onError("I did not catch that. Tap the microphone and try again, a little slower.") }
+        }
     }
 
     private fun run(lang: String, onDevice: Boolean, onText: (String) -> Unit, onError: (String) -> Unit, useScreen: () -> Unit) {
@@ -138,7 +197,7 @@ class Listener(private val ctx: Context) {
         try { r.startListening(intent(lang)) } catch (_: Exception) { if (onDevice) run(lang, false, onText, onError, useScreen) else useScreen() }
     }
 
-    fun destroy() { rec?.destroy(); rec = null }
+    fun destroy() { stopNow = true; rec?.destroy(); rec = null }
 
     // ---------------------------------------------------------------- language packs (Android 13+)
     data class Pack(val installed: Boolean, val downloadable: Boolean, val known: Boolean)
